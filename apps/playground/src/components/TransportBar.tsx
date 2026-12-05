@@ -15,7 +15,7 @@ export interface TransportBarProps {
   readonly onInjectMalformed: () => void;
 }
 
-const SPEED_OPTIONS = [0.5, 1, 2, 4] as const;
+const SPEED_OPTIONS = [0.25, 0.5, 1, 2, 4] as const;
 
 export function TransportBar({
   isPlaying,

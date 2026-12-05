@@ -14,12 +14,12 @@ export const chaosSessionFixture: FixtureScenario = {
       id: 'chaos-intro',
       role: 'assistant',
       text: 'Running resilience test stream with out-of-order, legacy v0.9, and unsafe frames...',
-      delayMs: 120,
+      delayMs: 750,
     },
     {
       kind: 'agentMessage',
       id: 'chaos-out-of-order-data',
-      delayMs: 140,
+      delayMs: 600,
       message: {
         version: '1.0',
         updateDataModel: {
@@ -32,7 +32,7 @@ export const chaosSessionFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'chaos-legacy-theme',
-      delayMs: 140,
+      delayMs: 650,
       message: {
         version: '1.0',
         createSurface: {
@@ -44,7 +44,7 @@ export const chaosSessionFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'chaos-valid-surface-init',
-      delayMs: 150,
+      delayMs: 850,
       message: {
         version: '1.0',
         createSurface: {
@@ -79,7 +79,7 @@ export const chaosSessionFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'chaos-unsafe-js-url',
-      delayMs: 150,
+      delayMs: 650,
       message: {
         version: '1.0',
         updateComponents: {
@@ -98,7 +98,7 @@ export const chaosSessionFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'chaos-malformed-path',
-      delayMs: 150,
+      delayMs: 650,
       message: {
         version: '1.0',
         updateComponents: {
@@ -116,7 +116,7 @@ export const chaosSessionFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'chaos-unknown-component',
-      delayMs: 160,
+      delayMs: 800,
       message: {
         version: '1.0',
         updateComponents: {
@@ -141,12 +141,12 @@ export const chaosSessionFixture: FixtureScenario = {
       id: 'chaos-recovery-note',
       role: 'assistant',
       text: 'Mid-stream recovery: valid updates continue applying without corrupting `resilient-surface`.',
-      delayMs: 160,
+      delayMs: 850,
     },
     {
       kind: 'agentMessage',
       id: 'chaos-recovery-data',
-      delayMs: 140,
+      delayMs: 550,
       message: {
         version: '1.0',
         updateDataModel: {
@@ -159,7 +159,7 @@ export const chaosSessionFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'chaos-recovery-components',
-      delayMs: 140,
+      delayMs: 750,
       message: {
         version: '1.0',
         updateComponents: {

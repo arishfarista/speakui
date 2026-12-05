@@ -13,7 +13,10 @@ import {
   FIXTURE_SCENARIOS,
   FixturePlayer,
   getFixtureById,
+  projectConversationFeed,
+  reduceConversationFeed,
   tripPlannerFixture,
+  type FixtureScenario,
   type ReplayScheduler,
 } from '../src/index.js';
 
@@ -178,14 +181,16 @@ describe('chaos-session resilience & StreamProcessor parity', () => {
 
     const player = new FixturePlayer({ scheduler });
     player.load(expenseReportFixture);
-    player.setSpeed(2);
+    player.setSpeed(0.25);
     player.play();
+    expect(scheduled[0]?.delayMs).toBe(2800);
 
+    player.setSpeed(2);
     expect(player.isPlaying()).toBe(true);
-    expect(scheduled.length).toBe(1);
-    expect(scheduled[0]?.delayMs).toBe(70);
+    expect(scheduled.length).toBe(2);
+    expect(scheduled[1]?.delayMs).toBe(350);
 
-    scheduled[0]?.callback();
+    scheduled[1]?.callback();
     expect(player.getCursor()).toBe(1);
 
     player.pause();
@@ -201,5 +206,114 @@ describe('chaos-session resilience & StreamProcessor parity', () => {
 
     player.reset();
     expect(player.getCursor()).toBe(0);
+    expect(player.getFeed()).toEqual([]);
+  });
+});
+
+describe('ConversationFeedItem chronological projection', () => {
+  it('preserves interleaved text -> surface -> text arrival order and merges text deltas', () => {
+    const feed = projectConversationFeed([
+      { kind: 'textChunk', id: 'delta-1', role: 'assistant', text: 'Hello ' },
+      { kind: 'textChunk', id: 'delta-1', role: 'assistant', text: 'Montreal!', append: true },
+      {
+        kind: 'agentMessage',
+        message: {
+          version: '1.0',
+          createSurface: { surfaceId: 's-interleaved' },
+        },
+      },
+      {
+        kind: 'agentMessage',
+        message: {
+          version: '1.0',
+          updateComponents: {
+            surfaceId: 's-interleaved',
+            components: [{ id: 'root', component: 'Text', text: 'Hi' }],
+          },
+        },
+      },
+      { kind: 'textChunk', id: 'follow-up', role: 'assistant', text: 'After surface text.' },
+    ]);
+
+    expect(feed).toEqual([
+      { kind: 'text', id: 'delta-1', role: 'assistant', text: 'Hello Montreal!' },
+      { kind: 'surface', id: 'surface:s-interleaved', surfaceId: 's-interleaved' },
+      { kind: 'text', id: 'follow-up', role: 'assistant', text: 'After surface text.' },
+    ]);
+  });
+
+  it('supports surface-first order and removes deleted surfaces without stale slots', () => {
+    let feed = projectConversationFeed([
+      {
+        kind: 'agentMessage',
+        message: { version: '1.0', createSurface: { surfaceId: 'first-surface' } },
+      },
+      { kind: 'textChunk', id: 'after-1', role: 'assistant', text: 'Rendered below surface.' },
+      {
+        kind: 'agentMessage',
+        message: { version: '1.0', createSurface: { surfaceId: 'second-surface' } },
+      },
+    ]);
+
+    expect(feed.map((item) => item.kind)).toEqual(['surface', 'text', 'surface']);
+
+    feed = reduceConversationFeed(feed, {
+      kind: 'agentMessage',
+      message: { version: '1.0', deleteSurface: { surfaceId: 'first-surface' } },
+    });
+
+    expect(feed).toEqual([
+      { kind: 'text', id: 'after-1', role: 'assistant', text: 'Rendered below surface.' },
+      { kind: 'surface', id: 'surface:second-surface', surfaceId: 'second-surface' },
+    ]);
+  });
+
+  it('updates FixturePlayer.getFeed() deterministically across seekTo and deleteSurface', () => {
+    const scenario: FixtureScenario = {
+      id: 'feed-order-test',
+      title: 'Feed Order Test',
+      description: 'Tests surface-first ordering and seekTo feed restoration',
+      protocolVersion: '1.0',
+      tags: ['test'],
+      frames: [
+        {
+          kind: 'agentMessage',
+          id: 'create-1',
+          message: { version: '1.0', createSurface: { surfaceId: 'alpha' } },
+        },
+        {
+          kind: 'textChunk',
+          id: 'mid-text',
+          role: 'assistant',
+          text: 'Between surfaces',
+        },
+        {
+          kind: 'agentMessage',
+          id: 'delete-1',
+          message: { version: '1.0', deleteSurface: { surfaceId: 'alpha' } },
+        },
+      ],
+    };
+
+    const player = new FixturePlayer();
+    player.load(scenario);
+
+    expect(player.getFeed()).toEqual([]);
+
+    player.seekTo(2);
+    expect(player.getFeed()).toEqual([
+      { kind: 'surface', id: 'surface:create-1', surfaceId: 'alpha' },
+      { kind: 'text', id: 'mid-text', role: 'assistant', text: 'Between surfaces' },
+    ]);
+
+    player.seekTo(3);
+    expect(player.getFeed()).toEqual([
+      { kind: 'text', id: 'mid-text', role: 'assistant', text: 'Between surfaces' },
+    ]);
+
+    player.seekTo(1);
+    expect(player.getFeed()).toEqual([
+      { kind: 'surface', id: 'surface:create-1', surfaceId: 'alpha' },
+    ]);
   });
 });

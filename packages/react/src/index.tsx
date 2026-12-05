@@ -1,5 +1,10 @@
 export { A2UISurface, type A2UISurfaceProps } from './A2UISurface.js';
-export { AgentMarkdownStream, type AgentMarkdownStreamProps } from './AgentMarkdownStream.js';
+export {
+  AgentMarkdownStream,
+  DEFAULT_MARKDOWN_ANIMATE_OPTIONS,
+  resolveMarkdownAnimateOptions,
+  type AgentMarkdownStreamProps,
+} from './AgentMarkdownStream.js';
 export { BASIC_CATALOG, type CatalogComponentProps, type CatalogRegistry } from './catalog.js';
 export {
   ComponentErrorBoundary,

@@ -4,9 +4,11 @@ import {
   SurfaceStore,
   toErrorEnvelope,
   type A2UIError,
+  type AgentToRendererMessage,
   type RendererToAgentMessage,
   type StoreSnapshot,
 } from '@speakui/core';
+import { reduceConversationFeed, type ConversationFeedItem } from './feed.js';
 import type {
   BranchCondition,
   ConditionalBranch,
@@ -31,6 +33,7 @@ export interface ReplayFrameResult {
 interface ReplayTimelineEntry {
   readonly cursor: number;
   readonly snapshot: StoreSnapshot;
+  readonly feed: readonly ConversationFeedItem[];
   readonly narrative: readonly TextChunkFrame[];
   readonly actions: readonly RendererToAgentMessage[];
   readonly errorEnvelopes: readonly RendererToAgentMessage[];
@@ -51,7 +54,7 @@ const EMPTY_SNAPSHOT: StoreSnapshot = {
   globalErrors: [],
 };
 
-const DEFAULT_STEP_DELAY_MS = 200;
+const DEFAULT_STEP_DELAY_MS = 600;
 
 function createDefaultScheduler(): ReplayScheduler | undefined {
   const setTimer = Reflect.get(globalThis, 'setTimeout') as unknown;
@@ -81,6 +84,7 @@ export class FixturePlayer {
     {
       cursor: 0,
       snapshot: EMPTY_SNAPSHOT,
+      feed: [],
       narrative: [],
       actions: [],
       errorEnvelopes: [],
@@ -111,6 +115,7 @@ export class FixturePlayer {
       {
         cursor: 0,
         snapshot: EMPTY_SNAPSHOT,
+        feed: [],
         narrative: [],
         actions: [],
         errorEnvelopes: [],
@@ -118,6 +123,7 @@ export class FixturePlayer {
     ];
     const results: ReplayFrameResult[] = [];
 
+    let feed: readonly ConversationFeedItem[] = [];
     let narrative: readonly TextChunkFrame[] = [];
     let actions: readonly RendererToAgentMessage[] = [];
     let errorEnvelopes: readonly RendererToAgentMessage[] = [];
@@ -129,6 +135,7 @@ export class FixturePlayer {
       }
       const outcome = this.applyFrameToStore(scratchStore, frame, i);
       results.push(outcome.result);
+      feed = advanceFeed(feed, outcome);
       if (outcome.textChunk) {
         narrative = [...narrative, outcome.textChunk];
       }
@@ -141,6 +148,7 @@ export class FixturePlayer {
       entries.push({
         cursor: i + 1,
         snapshot: scratchStore.getSnapshot(),
+        feed,
         narrative,
         actions,
         errorEnvelopes,
@@ -250,6 +258,10 @@ export class FixturePlayer {
     return out;
   }
 
+  public getFeed(): readonly ConversationFeedItem[] {
+    return this.timeline[this.cursor]?.feed ?? [];
+  }
+
   public getNarrative(): readonly TextChunkFrame[] {
     return this.timeline[this.cursor]?.narrative ?? [];
   }
@@ -286,6 +298,7 @@ export class FixturePlayer {
       return false;
     }
 
+    let feed = currentEntry.feed;
     let narrative = currentEntry.narrative;
     let actions = currentEntry.actions;
     let errorEnvelopes = currentEntry.errorEnvelopes;
@@ -298,6 +311,7 @@ export class FixturePlayer {
       }
       const nextIndex = baseTimeline.length - 1;
       const outcome = this.applyFrameToStore(this.store, frame, nextIndex);
+      feed = advanceFeed(feed, outcome);
       if (outcome.textChunk) {
         narrative = [...narrative, outcome.textChunk];
       }
@@ -310,6 +324,7 @@ export class FixturePlayer {
       baseTimeline.push({
         cursor: baseTimeline.length,
         snapshot: this.store.getSnapshot(),
+        feed,
         narrative,
         actions,
         errorEnvelopes,
@@ -380,6 +395,7 @@ export class FixturePlayer {
   ): {
     readonly result: ReplayFrameResult;
     readonly textChunk?: TextChunkFrame;
+    readonly appliedMessage?: AgentToRendererMessage;
     readonly action?: RendererToAgentMessage;
   } {
     if (frame.kind === 'textChunk') {
@@ -481,6 +497,7 @@ export class FixturePlayer {
     }
 
     return {
+      appliedMessage: parsed.message,
       result: {
         index,
         frame,
@@ -496,4 +513,31 @@ export class FixturePlayer {
       listener();
     }
   }
+}
+
+function advanceFeed(
+  feed: readonly ConversationFeedItem[],
+  outcome: {
+    readonly result: ReplayFrameResult;
+    readonly textChunk?: TextChunkFrame;
+    readonly appliedMessage?: AgentToRendererMessage;
+  },
+): readonly ConversationFeedItem[] {
+  if (outcome.textChunk) {
+    return reduceConversationFeed(feed, {
+      kind: 'textChunk',
+      id: outcome.textChunk.id,
+      role: outcome.textChunk.role,
+      text: outcome.textChunk.text,
+      append: outcome.textChunk.append,
+    });
+  }
+  if (outcome.result.ok && outcome.appliedMessage) {
+    return reduceConversationFeed(feed, {
+      kind: 'agentMessage',
+      message: outcome.appliedMessage,
+      id: `surface:${outcome.result.frame.id}`,
+    });
+  }
+  return feed;
 }

@@ -1,4 +1,13 @@
 export {
+  projectConversationFeed,
+  reduceConversationFeed,
+  type ConversationFeedEvent,
+  type ConversationFeedItem,
+  type SurfaceFeedItem,
+  type TextFeedItem,
+} from './feed.js';
+
+export {
   FixturePlayer,
   type FixturePlayerOptions,
   type LoadFixtureOptions,

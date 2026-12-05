@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import '../../../packages/react/node_modules/streamdown/styles.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 

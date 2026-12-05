@@ -82,10 +82,46 @@ describe('@speakui/playground interactive workbench', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(screen.getByText(/Active surface\(s\):/)).toBeTruthy();
 
+    // Speed selector exposes 0.25x and updates cleanly
+    const speedSelect = screen.getByRole('combobox', { name: /Speed/i }) as HTMLSelectElement;
+    expect(Array.from(speedSelect.options).map((o) => o.value)).toEqual([
+      '0.25',
+      '0.5',
+      '1',
+      '2',
+      '4',
+    ]);
+    await user.selectOptions(speedSelect, '0.25');
+    expect(speedSelect.value).toBe('0.25');
+
     // Play disables the simulated prompt bar
     await user.click(screen.getByRole('button', { name: 'Play' }));
     expect((promptInput as HTMLInputElement).disabled).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Pause' }));
     expect((promptInput as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('renders narrative text and A2UI surfaces in exact chronological interleaved order', async () => {
+    const { container } = render(<App />);
+
+    const scrubber = screen.getByRole('slider', { name: /Timeline scrubber/i });
+    fireEvent.change(scrubber, { target: { value: '12' } });
+
+    const feedContainer = screen.getByTestId('conversation-feed');
+    const orderedKinds = Array.from(feedContainer.children).map((el) => ({
+      kind: el.getAttribute('data-feed-kind'),
+      role: el.getAttribute('data-feed-role'),
+      surface: el.getAttribute('data-feed-surface'),
+    }));
+
+    expect(orderedKinds).toEqual([
+      { kind: 'text', role: 'user', surface: null },
+      { kind: 'text', role: 'assistant', surface: null },
+      { kind: 'surface', role: null, surface: 'montreal-trip' },
+      { kind: 'text', role: 'assistant', surface: null },
+      { kind: 'text', role: 'assistant', surface: null },
+    ]);
+
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

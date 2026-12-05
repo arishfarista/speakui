@@ -14,19 +14,19 @@ export const tripPlannerFixture: FixtureScenario = {
       id: 'trip-user-prompt',
       role: 'user',
       text: 'Plan a weekend stay in Montreal with flexible hotel options.',
-      delayMs: 120,
+      delayMs: 650,
     },
     {
       kind: 'textChunk',
       id: 'trip-agent-intro',
       role: 'assistant',
       text: 'I am setting up a **Montreal trip planner** where you can tune your nights and nightly budget in real time.',
-      delayMs: 180,
+      delayMs: 900,
     },
     {
       kind: 'agentMessage',
       id: 'trip-create-surface',
-      delayMs: 150,
+      delayMs: 700,
       message: {
         version: '1.0',
         createSurface: {
@@ -39,7 +39,7 @@ export const tripPlannerFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'trip-init-data',
-      delayMs: 120,
+      delayMs: 500,
       message: {
         version: '1.0',
         updateDataModel: {
@@ -82,7 +82,7 @@ export const tripPlannerFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'trip-build-ui',
-      delayMs: 220,
+      delayMs: 950,
       message: {
         version: '1.0',
         updateComponents: {
@@ -245,7 +245,7 @@ export const tripPlannerFixture: FixtureScenario = {
       path: '/trip/nights',
       value: 4,
       label: 'User adjusts stay duration slider to 4 nights',
-      delayMs: 250,
+      delayMs: 650,
     },
     {
       kind: 'localDataUpdate',
@@ -254,19 +254,19 @@ export const tripPlannerFixture: FixtureScenario = {
       path: '/trip/budget',
       value: 220,
       label: 'User lowers budget slider to $220/night',
-      delayMs: 250,
+      delayMs: 650,
     },
     {
       kind: 'textChunk',
       id: 'trip-filter-note',
       role: 'assistant',
       text: 'Updated your Montreal search to **4 nights** at **$220/night or less** — showing 2 matching boutique hotels.',
-      delayMs: 180,
+      delayMs: 900,
     },
     {
       kind: 'agentMessage',
       id: 'trip-filter-hotels-data',
-      delayMs: 150,
+      delayMs: 550,
       message: {
         version: '1.0',
         updateDataModel: {
@@ -294,7 +294,7 @@ export const tripPlannerFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'trip-update-filtered-banner',
-      delayMs: 160,
+      delayMs: 750,
       message: {
         version: '1.0',
         updateComponents: {
@@ -328,7 +328,7 @@ export const tripPlannerFixture: FixtureScenario = {
     {
       kind: 'clientAction',
       id: 'trip-submit-booking',
-      delayMs: 260,
+      delayMs: 800,
       action: {
         version: '1.0',
         action: {
@@ -351,12 +351,12 @@ export const tripPlannerFixture: FixtureScenario = {
       id: 'trip-confirmed-markdown',
       role: 'assistant',
       text: 'Your Montreal reservation is **confirmed**! Confirmation receipt generated below.',
-      delayMs: 160,
+      delayMs: 850,
     },
     {
       kind: 'agentMessage',
       id: 'trip-confirm-data',
-      delayMs: 120,
+      delayMs: 500,
       message: {
         version: '1.0',
         updateDataModel: {
@@ -369,7 +369,7 @@ export const tripPlannerFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'trip-confirm-receipt',
-      delayMs: 160,
+      delayMs: 800,
       message: {
         version: '1.0',
         updateComponents: {

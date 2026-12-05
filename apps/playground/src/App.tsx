@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { parseAgentMessage, toErrorEnvelope, type RendererToAgentMessage } from '@speakui/core';
-import { FIXTURE_SCENARIOS, FixturePlayer, getFixtureById } from '@speakui/fixtures';
+import {
+  FIXTURE_SCENARIOS,
+  FixturePlayer,
+  getFixtureById,
+  reduceConversationFeed,
+  type ConversationFeedItem,
+} from '@speakui/fixtures';
 import { ConversationCanvas } from './components/ConversationCanvas.js';
 import { DebuggerDrawer } from './components/DebuggerDrawer.js';
 import { StreamInspector } from './components/StreamInspector.js';
@@ -11,7 +17,6 @@ import {
   toProtocolLogEntry,
   type ActionLogEntry,
   type DebuggerTab,
-  type ExtraNarrativeEntry,
   type ProtocolLogEntry,
 } from './types.js';
 
@@ -85,7 +90,7 @@ export function App(): ReactElement {
   );
   const [injectedLogs, setInjectedLogs] = useState<readonly ProtocolLogEntry[]>([]);
   const [injectedErrors, setInjectedErrors] = useState<readonly RendererToAgentMessage[]>([]);
-  const [extraNarrative, setExtraNarrative] = useState<readonly ExtraNarrativeEntry[]>([]);
+  const [extraFeed, setExtraFeed] = useState<readonly ConversationFeedItem[]>([]);
   const [appliedBranches, setAppliedBranches] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => {
@@ -109,7 +114,7 @@ export function App(): ReactElement {
     setLiveBoundaryErrors([]);
     setInjectedLogs([]);
     setInjectedErrors([]);
-    setExtraNarrative([]);
+    setExtraFeed([]);
     setAppliedBranches(new Set());
   }, []);
 
@@ -237,7 +242,7 @@ export function App(): ReactElement {
 
   const handleSubmitPrompt = useCallback(
     (promptText: string) => {
-      const userId = `prompt-user-${extraNarrative.length + 1}`;
+      const userId = `prompt-user-${extraFeed.length + 1}`;
       const surfacesList = Array.from(player.store.getSurfaces().values());
       const activeIds = surfacesList.map((s) => s.surfaceId);
       const matchedBranches = player.evaluateBranches().filter((b) => !appliedBranches.has(b.id));
@@ -256,22 +261,31 @@ export function App(): ReactElement {
         }
       }
 
-      setExtraNarrative((prev) => [
-        ...prev,
-        { id: userId, role: 'user', text: promptText },
-        { id: `${userId}-reply`, role: 'assistant', text: replyText },
-      ]);
+      setExtraFeed((prev) => {
+        let next = reduceConversationFeed(prev, {
+          kind: 'textChunk',
+          id: userId,
+          role: 'user',
+          text: promptText,
+        });
+        next = reduceConversationFeed(next, {
+          kind: 'textChunk',
+          id: `${userId}-reply`,
+          role: 'assistant',
+          text: replyText,
+        });
+        return next;
+      });
     },
-    [appliedBranches, extraNarrative.length, player],
+    [appliedBranches, extraFeed.length, player],
   );
 
   const cursor = player.getCursor();
   const length = player.getLength();
   const isPlaying = player.isPlaying();
   const speed = player.getSpeed();
-  const narrative = player.getNarrative();
+  const feed: readonly ConversationFeedItem[] = [...player.getFeed(), ...extraFeed];
   const surfaces = Array.from(player.store.getSurfaces().values());
-  const surfaceIds = surfaces.map((s) => s.surfaceId);
 
   const protocolEntries = useMemo(() => {
     const results = player.getFrameResults();
@@ -319,10 +333,9 @@ export function App(): ReactElement {
         <div className="flex min-h-0 flex-col border-b border-slate-200 lg:col-span-7 lg:border-b-0 lg:border-r dark:border-slate-800">
           <ConversationCanvas
             store={player.store}
-            surfaceIds={surfaceIds}
-            narrative={narrative}
-            extraNarrative={extraNarrative}
+            feed={feed}
             isPlaying={isPlaying}
+            speed={speed}
             cursor={cursor}
             length={length}
             chaosMode={chaosMode}

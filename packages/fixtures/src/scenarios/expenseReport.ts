@@ -14,12 +14,12 @@ export const expenseReportFixture: FixtureScenario = {
       id: 'exp-intro',
       role: 'assistant',
       text: 'Review **Expense Report #EXP-2041** below. Policy checks verify decimal currency format before approval.',
-      delayMs: 140,
+      delayMs: 700,
     },
     {
       kind: 'agentMessage',
       id: 'exp-single-message-create',
-      delayMs: 200,
+      delayMs: 950,
       message: {
         version: '1.0',
         createSurface: {
@@ -186,7 +186,7 @@ export const expenseReportFixture: FixtureScenario = {
       path: '/report/category',
       value: 'Travel & Lodging',
       label: 'Manager selects category Travel & Lodging',
-      delayMs: 220,
+      delayMs: 600,
     },
     {
       kind: 'localDataUpdate',
@@ -195,7 +195,7 @@ export const expenseReportFixture: FixtureScenario = {
       path: '/report/amount',
       value: '425.50',
       label: 'Manager updates reimbursement amount to $425.50',
-      delayMs: 220,
+      delayMs: 600,
     },
     {
       kind: 'localDataUpdate',
@@ -204,12 +204,12 @@ export const expenseReportFixture: FixtureScenario = {
       path: '/report/approved',
       value: true,
       label: 'Manager checks policy attestation',
-      delayMs: 180,
+      delayMs: 550,
     },
     {
       kind: 'clientAction',
       id: 'exp-approve-action',
-      delayMs: 240,
+      delayMs: 800,
       action: {
         version: '1.0',
         action: {
@@ -230,7 +230,7 @@ export const expenseReportFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'exp-mark-approved',
-      delayMs: 140,
+      delayMs: 500,
       message: {
         version: '1.0',
         updateDataModel: {
@@ -245,7 +245,7 @@ export const expenseReportFixture: FixtureScenario = {
       id: 'exp-approved-note',
       role: 'assistant',
       text: 'Expense Report **#EXP-2041** has been approved for **$425.50** (`Travel & Lodging`).',
-      delayMs: 140,
+      delayMs: 800,
     },
   ],
   branches: [

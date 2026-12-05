@@ -15,6 +15,7 @@ import {
   A2UISurface,
   AgentMarkdownStream,
   BASIC_CATALOG,
+  resolveMarkdownAnimateOptions,
   type CatalogComponentProps,
 } from '../src/index.js';
 
@@ -258,10 +259,31 @@ describe('A2UISurface & trusted basic catalog', () => {
       <AgentMarkdownStream
         content={'Hello **world** [safe](https://example.com) [xss](javascript:alert(1))'}
         isStreaming={true}
+        animated={true}
+        speed={0.25}
       />,
     );
     const anchors = Array.from(mdContainer.querySelectorAll('a'));
     expect(anchors.some((a) => a.getAttribute('href')?.startsWith('javascript:'))).toBe(false);
+
+    expect(resolveMarkdownAnimateOptions(1)).toEqual({
+      animation: 'blurIn',
+      duration: 450,
+      stagger: 45,
+      maxBacklogMs: 3000,
+    });
+    expect(resolveMarkdownAnimateOptions(0.25)).toEqual({
+      animation: 'blurIn',
+      duration: 1800,
+      stagger: 180,
+      maxBacklogMs: 12000,
+    });
+    expect(resolveMarkdownAnimateOptions(2, { animation: 'fadeIn', duration: 200 })).toEqual({
+      animation: 'fadeIn',
+      duration: 100,
+      stagger: 23,
+      maxBacklogMs: 1500,
+    });
 
     expect(await axe(container)).toHaveNoViolations();
     expect(await axe(mdContainer)).toHaveNoViolations();

@@ -23,12 +23,6 @@ export interface ActionLogEntry {
   readonly envelope: RendererToAgentMessage;
 }
 
-export interface ExtraNarrativeEntry {
-  readonly id: string;
-  readonly role: 'user' | 'assistant';
-  readonly text: string;
-}
-
 export function classifyAgentPayload(payload: unknown): {
   readonly operation: MessageOperation;
   readonly surfaceId?: string | undefined;

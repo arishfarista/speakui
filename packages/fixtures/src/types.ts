@@ -5,6 +5,7 @@ export interface TextChunkFrame {
   readonly id: string;
   readonly role?: 'user' | 'assistant';
   readonly text: string;
+  readonly append?: boolean;
   readonly delayMs?: number;
 }
 

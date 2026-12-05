@@ -1,15 +1,13 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import type { RendererToAgentMessage, SurfaceStore } from '@speakui/core';
-import type { ConditionalBranch, TextChunkFrame } from '@speakui/fixtures';
+import type { ConditionalBranch, ConversationFeedItem } from '@speakui/fixtures';
 import { A2UISurface, AgentMarkdownStream } from '@speakui/react';
-import type { ExtraNarrativeEntry } from '../types.js';
 
 export interface ConversationCanvasProps {
   readonly store: SurfaceStore;
-  readonly surfaceIds: readonly string[];
-  readonly narrative: readonly TextChunkFrame[];
-  readonly extraNarrative: readonly ExtraNarrativeEntry[];
+  readonly feed: readonly ConversationFeedItem[];
   readonly isPlaying: boolean;
+  readonly speed: number;
   readonly cursor: number;
   readonly length: number;
   readonly chaosMode: boolean;
@@ -24,10 +22,9 @@ export interface ConversationCanvasProps {
 
 export function ConversationCanvas({
   store,
-  surfaceIds,
-  narrative,
-  extraNarrative,
+  feed,
   isPlaying,
+  speed,
   cursor,
   length,
   chaosMode,
@@ -48,6 +45,17 @@ export function ConversationCanvas({
       : cursor >= length
         ? `Stream complete at frame ${cursor} of ${length}. Interactive controls ready.`
         : `Paused at frame ${cursor} of ${length}. Awaiting user interaction or next step.`;
+
+  let lastAssistantTextIndex = -1;
+  for (let i = feed.length - 1; i >= 0; i -= 1) {
+    const item = feed[i];
+    if (item?.kind === 'text' && item.role === 'assistant') {
+      lastAssistantTextIndex = i;
+      break;
+    }
+  }
+
+  let assistantMessageOrder = 0;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -77,8 +85,8 @@ export function ConversationCanvas({
         ) : null}
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto p-4">
-        {cursor === 0 && narrative.length === 0 && surfaceIds.length === 0 ? (
+      <div className="flex-1 space-y-4 overflow-y-auto p-4" data-testid="conversation-feed">
+        {cursor === 0 && feed.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center dark:border-slate-700 dark:bg-slate-900">
             <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
               Timeline is at frame 0.
@@ -106,47 +114,66 @@ export function ConversationCanvas({
           </div>
         ) : null}
 
-        {narrative.map((chunk, idx) =>
-          chunk.role === 'user' ? (
+        {feed.map((item, idx) => {
+          if (item.kind === 'surface') {
+            return (
+              <div
+                key={item.id}
+                data-feed-kind="surface"
+                data-feed-surface={item.surfaceId}
+                className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
+                  <span className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    surface: {item.surfaceId}
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    Live A2UI Surface
+                  </span>
+                </div>
+                <A2UISurface
+                  surfaceId={item.surfaceId}
+                  store={store}
+                  onAction={onAction}
+                  onError={onError}
+                />
+              </div>
+            );
+          }
+
+          if (item.role === 'user') {
+            return (
+              <div
+                key={item.id}
+                data-feed-kind="text"
+                data-feed-role="user"
+                className="ml-auto max-w-xl rounded-xl bg-indigo-600 px-4 py-2.5 text-sm text-white shadow-xs"
+              >
+                {item.text}
+              </div>
+            );
+          }
+
+          assistantMessageOrder += 1;
+          const isTrailingAssistant = idx === lastAssistantTextIndex;
+          const isActivelyStreaming = isPlaying && idx === feed.length - 1;
+          return (
             <div
-              key={chunk.id}
-              className="ml-auto max-w-xl rounded-xl bg-indigo-600 px-4 py-2.5 text-sm text-white shadow-xs"
-            >
-              {chunk.text}
-            </div>
-          ) : (
-            <div
-              key={chunk.id}
+              key={item.id}
+              data-feed-kind="text"
+              data-feed-role="assistant"
               className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900"
             >
               <AgentMarkdownStream
-                content={chunk.text}
-                isStreaming={isPlaying && idx === narrative.length - 1}
-                label={`Agent message ${idx + 1}`}
+                content={item.text}
+                isStreaming={isActivelyStreaming}
+                animated={isTrailingAssistant}
+                speed={speed}
+                label={`Agent message ${assistantMessageOrder}`}
               />
             </div>
-          ),
-        )}
-
-        {surfaceIds.map((surfaceId) => (
-          <div
-            key={surfaceId}
-            className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"
-          >
-            <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-2 dark:border-slate-800">
-              <span className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-300">
-                surface: {surfaceId}
-              </span>
-              <span className="text-xs text-slate-500 dark:text-slate-400">Live A2UI Surface</span>
-            </div>
-            <A2UISurface
-              surfaceId={surfaceId}
-              store={store}
-              onAction={onAction}
-              onError={onError}
-            />
-          </div>
-        ))}
+          );
+        })}
 
         {availableBranches.length > 0 ? (
           <div
@@ -171,24 +198,6 @@ export function ConversationCanvas({
             </div>
           </div>
         ) : null}
-
-        {extraNarrative.map((entry) =>
-          entry.role === 'user' ? (
-            <div
-              key={entry.id}
-              className="ml-auto max-w-xl rounded-xl bg-indigo-600 px-4 py-2.5 text-sm text-white shadow-xs"
-            >
-              {entry.text}
-            </div>
-          ) : (
-            <div
-              key={entry.id}
-              className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-slate-900"
-            >
-              <AgentMarkdownStream content={entry.text} isStreaming={false} />
-            </div>
-          ),
-        )}
       </div>
 
       <form
