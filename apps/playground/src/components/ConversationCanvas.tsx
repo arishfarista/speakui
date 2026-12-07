@@ -1,7 +1,9 @@
-import { useState, type FormEvent, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import type { RendererToAgentMessage, SurfaceStore } from '@speakui/core';
 import type { ConditionalBranch, ConversationFeedItem } from '@speakui/fixtures';
 import { A2UISurface, AgentMarkdownStream } from '@speakui/react';
+
+const AUTO_SCROLL_THRESHOLD_PX = 24;
 
 export interface ConversationCanvasProps {
   readonly store: SurfaceStore;
@@ -15,6 +17,7 @@ export interface ConversationCanvasProps {
   readonly onApplyBranch: (branchId: string) => void;
   readonly onAction: (envelope: RendererToAgentMessage) => void;
   readonly onError: (envelope: RendererToAgentMessage) => void;
+  readonly onDataChange?: (surfaceId: string, path: string, value: unknown) => void;
   readonly onSubmitPrompt: (text: string) => void;
   readonly onStepForward: () => void;
   readonly onPlay: () => void;
@@ -32,11 +35,52 @@ export function ConversationCanvas({
   onApplyBranch,
   onAction,
   onError,
+  onDataChange,
   onSubmitPrompt,
   onStepForward,
   onPlay,
 }: ConversationCanvasProps): ReactElement {
   const [promptInput, setPromptInput] = useState('');
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const isPinnedToBottomRef = useRef(true);
+  const lastFeedItemIdRef = useRef<string | undefined>(undefined);
+
+  const handleScroll = (): void => {
+    const el = scrollContainerRef.current;
+    if (!el) {
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isPinnedToBottomRef.current = distanceFromBottom <= AUTO_SCROLL_THRESHOLD_PX;
+  };
+
+  useEffect(() => {
+    if (feed.length === 0) {
+      isPinnedToBottomRef.current = true;
+      lastFeedItemIdRef.current = undefined;
+      return;
+    }
+
+    const lastItem = feed[feed.length - 1];
+    const isNewTrailingItem = lastItem?.id !== lastFeedItemIdRef.current;
+    lastFeedItemIdRef.current = lastItem?.id;
+
+    const isUserOrBookingAppend =
+      isNewTrailingItem &&
+      lastItem !== undefined &&
+      (lastItem.id.startsWith('booking-confirm-') ||
+        (lastItem.kind === 'text' && lastItem.role === 'user'));
+
+    if (isUserOrBookingAppend) {
+      isPinnedToBottomRef.current = true;
+    }
+
+    const el = scrollContainerRef.current;
+    if (!el || !isPinnedToBottomRef.current) {
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+  }, [feed, availableBranches.length]);
 
   const statusText = isPlaying
     ? `Streaming frame ${cursor} of ${length}${chaosMode ? ' (Chaos Mode active)' : ''}`
@@ -85,7 +129,12 @@ export function ConversationCanvas({
         ) : null}
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto p-4" data-testid="conversation-feed">
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleScroll}
+        className="flex-1 space-y-4 overflow-y-auto p-4"
+        data-testid="conversation-feed"
+      >
         {cursor === 0 && feed.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-300 bg-white p-6 text-center dark:border-slate-700 dark:bg-slate-900">
             <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
@@ -136,6 +185,7 @@ export function ConversationCanvas({
                   store={store}
                   onAction={onAction}
                   onError={onError}
+                  {...(onDataChange !== undefined ? { onDataChange } : {})}
                 />
               </div>
             );

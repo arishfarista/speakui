@@ -2,8 +2,9 @@ import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import {
   evaluateChecks,
   isPlainRecord,
-  isValidJsonPointer,
+  isValidBindingPath,
   resolveDynamicValue,
+  resolveScopedPath,
   type CheckEvaluationResult,
   type CheckRule,
   type SurfaceState,
@@ -12,7 +13,7 @@ import {
 
 const TEMPLATE_POINTER_RE = /\$\{([^}]+)\}/g;
 
-function collectReferencedPaths(value: unknown, out: Set<string>): void {
+function collectReferencedPaths(value: unknown, out: Set<string>, scopePath?: string): void {
   const stack: unknown[] = [value];
   while (stack.length > 0) {
     const current = stack.pop();
@@ -26,8 +27,8 @@ function collectReferencedPaths(value: unknown, out: Set<string>): void {
       continue;
     }
     const pathVal = current['@path'];
-    if (typeof pathVal === 'string' && isValidJsonPointer(pathVal)) {
-      out.add(pathVal);
+    if (typeof pathVal === 'string' && isValidBindingPath(pathVal)) {
+      out.add(resolveScopedPath(scopePath, pathVal));
     }
     if (current['@call'] === 'formatString' && isPlainRecord(current['args'])) {
       const tpl = current['args']['value'] ?? current['args']['template'];
@@ -36,8 +37,8 @@ function collectReferencedPaths(value: unknown, out: Set<string>): void {
         let match = TEMPLATE_POINTER_RE.exec(tpl);
         while (match !== null) {
           const expr = match[1]?.trim() ?? '';
-          if (expr.startsWith('/') && isValidJsonPointer(expr)) {
-            out.add(expr);
+          if (!expr.startsWith('@index') && isValidBindingPath(expr)) {
+            out.add(resolveScopedPath(scopePath, expr));
           }
           match = TEMPLATE_POINTER_RE.exec(tpl);
         }
@@ -159,23 +160,26 @@ export function useSurfaceDataPath(
 }
 
 /**
- * Resolves a literal, `@path`, or `@call` value and re-renders only when its bound paths change.
+ * Resolves a literal, `@path` (absolute or template-scoped), or `@call` value
+ * and re-renders only when its bound paths change.
  */
 export function useBoundValue(
   store: SurfaceStore,
   surfaceId: string,
   rawValue: unknown,
   index?: number,
+  scopePath?: string,
 ): unknown {
   const paths = useMemo(() => {
     const set = new Set<string>();
-    collectReferencedPaths(rawValue, set);
+    collectReferencedPaths(rawValue, set, scopePath);
     return Array.from(set);
-  }, [rawValue]);
+  }, [rawValue, scopePath]);
 
   const cacheRef = useRef<{
     rawValue: unknown;
     index: number | undefined;
+    scopePath: string | undefined;
     deps: readonly unknown[];
     result: unknown;
   } | null>(null);
@@ -192,6 +196,7 @@ export function useBoundValue(
       prev !== null &&
       Object.is(prev.rawValue, rawValue) &&
       prev.index === index &&
+      prev.scopePath === scopePath &&
       arraysEqualByObjectIs(prev.deps, deps)
     ) {
       return prev.result;
@@ -200,11 +205,12 @@ export function useBoundValue(
     const ctx = {
       dataModel: surface?.dataModel ?? {},
       ...(index !== undefined ? { index } : {}),
+      ...(scopePath !== undefined ? { scopePath } : {}),
     };
     const result = resolveDynamicValue(rawValue, ctx);
-    cacheRef.current = { rawValue, index, deps, result };
+    cacheRef.current = { rawValue, index, scopePath, deps, result };
     return result;
-  }, [store, surfaceId, paths, rawValue, index]);
+  }, [store, surfaceId, paths, rawValue, index, scopePath]);
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
@@ -219,18 +225,20 @@ export function useCheckValidation(
   surfaceId: string,
   checks: readonly CheckRule[] | undefined,
   index?: number,
+  scopePath?: string,
 ): CheckEvaluationResult {
   const paths = useMemo(() => {
     const set = new Set<string>();
     if (checks) {
-      collectReferencedPaths(checks, set);
+      collectReferencedPaths(checks, set, scopePath);
     }
     return Array.from(set);
-  }, [checks]);
+  }, [checks, scopePath]);
 
   const cacheRef = useRef<{
     checks: readonly CheckRule[] | undefined;
     index: number | undefined;
+    scopePath: string | undefined;
     deps: readonly unknown[];
     result: CheckEvaluationResult;
   } | null>(null);
@@ -250,6 +258,7 @@ export function useCheckValidation(
       prev !== null &&
       prev.checks === checks &&
       prev.index === index &&
+      prev.scopePath === scopePath &&
       arraysEqualByObjectIs(prev.deps, deps)
     ) {
       return prev.result;
@@ -258,21 +267,22 @@ export function useCheckValidation(
     const ctx = {
       dataModel: surface?.dataModel ?? {},
       ...(index !== undefined ? { index } : {}),
+      ...(scopePath !== undefined ? { scopePath } : {}),
     };
     const result = evaluateChecks(checks, ctx);
-    cacheRef.current = { checks, index, deps, result };
+    cacheRef.current = { checks, index, scopePath, deps, result };
     return result;
-  }, [store, surfaceId, paths, checks, index]);
+  }, [store, surfaceId, paths, checks, index, scopePath]);
 
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 /**
- * Extracts a `@path` string if the property is a DataBinding object.
+ * Extracts and resolves a `@path` string if the property is a DataBinding object.
  */
-export function extractBoundPath(rawValue: unknown): string | undefined {
+export function extractBoundPath(rawValue: unknown, scopePath?: string): string | undefined {
   if (isPlainRecord(rawValue) && typeof rawValue['@path'] === 'string') {
-    return rawValue['@path'];
+    return resolveScopedPath(scopePath, rawValue['@path']);
   }
   return undefined;
 }

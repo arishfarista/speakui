@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { axe } from 'vitest-axe';
 import { App } from '../src/App.js';
+import { StreamInspector } from '../src/components/StreamInspector.js';
+import type { ProtocolLogEntry } from '../src/types.js';
 
 describe('@speakui/playground interactive workbench', () => {
-  it('renders workbench layout, toggles dark theme, switches scenarios, and passes vitest-axe', async () => {
+  it('renders workbench layout, filters hotels dynamically via slider, books stay, and passes vitest-axe', async () => {
     const { container } = render(<App />);
 
     expect(screen.getByRole('heading', { name: 'speakUI' })).toBeTruthy();
@@ -19,13 +21,16 @@ describe('@speakui/playground interactive workbench', () => {
     await user.click(screen.getByRole('button', { name: /Light theme/i }));
     expect(document.documentElement.classList.contains('dark')).toBe(false);
 
-    // Scrub to frame 5 in trip-planner and verify live surface + stream inspector
+    // Scrub to frame 5 (initial paused interactive state with 3 hotel cards)
     const scrubber = screen.getByRole('slider', { name: /Timeline scrubber/i });
     fireEvent.change(scrubber, { target: { value: '5' } });
 
     expect(screen.getByText(/surface: montreal-trip/i)).toBeTruthy();
     expect(screen.getByText('createSurface')).toBeTruthy();
     expect(screen.getByText('updateComponents')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Le Petit Plateau Inn' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Hôtel Vieux-Port' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Maison Mile End' })).toBeTruthy();
 
     // Filter Data Model tab
     const filterInput = screen.getByRole('searchbox', {
@@ -33,12 +38,47 @@ describe('@speakui/playground interactive workbench', () => {
     });
     await user.type(filterInput, 'budget');
     const dataPanel = screen.getByRole('tabpanel', { name: 'Data Model' });
-    expect(within(dataPanel).getByText(/"budget": 280/)).toBeTruthy();
+    expect(within(dataPanel).getByText(/"budget": 220/)).toBeTruthy();
 
-    // Click live action button and verify Action Log tab updates
-    await user.click(screen.getByRole('button', { name: /Submit Montreal booking/i }));
+    // Drag Max nightly budget slider to $185 -> dynamically filters to 2 cards and logs updateDataModel + filter_hotels
+    const budgetSlider = screen.getByRole('slider', { name: /Max nightly budget/i });
+    fireEvent.change(budgetSlider, { target: { value: '185' } });
+    expect(screen.queryByRole('heading', { name: 'Maison Mile End' })).toBeNull();
+    expect(screen.getByText('Showing 2 Montreal stays under $185/night for 3 nights')).toBeTruthy();
+
+    // Simulate user scrolled toward top of long hotel cards before clicking Book Stay
+    const feedEl = screen.getByTestId('conversation-feed');
+    let feedScrollHeight = 900;
+    Object.defineProperty(feedEl, 'clientHeight', {
+      configurable: true,
+      get: () => 300,
+    });
+    Object.defineProperty(feedEl, 'scrollHeight', {
+      configurable: true,
+      get: () => feedScrollHeight,
+    });
+    feedEl.scrollTop = 0;
+    fireEvent.scroll(feedEl);
+
+    // Click Book Stay on Hôtel Vieux-Port -> displays receipt banner, scrolls to confirmation message, disables booking buttons, and logs book_hotel
+    feedScrollHeight = 1050;
+    await user.click(screen.getByRole('button', { name: 'Book Stay at Hôtel Vieux-Port' }));
+    expect(screen.getByText('Booking Confirmed')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Hôtel Vieux-Port — Montreal, QC' })).toBeTruthy();
+    expect(feedEl.scrollTop).toBe(1050);
+
+    const plateauBookBtn = screen.getByRole('button', {
+      name: 'Book Stay at Le Petit Plateau Inn',
+    }) as HTMLButtonElement;
+    const vieuxPortBookBtn = screen.getByRole('button', {
+      name: 'Book Stay at Hôtel Vieux-Port',
+    }) as HTMLButtonElement;
+    expect(plateauBookBtn.disabled).toBe(true);
+    expect(vieuxPortBookBtn.disabled).toBe(true);
+
     await user.click(screen.getByRole('tab', { name: /Action Log/i }));
-    expect(screen.getByText('submit_booking')).toBeTruthy();
+    expect(screen.getByText('filter_hotels')).toBeTruthy();
+    expect(screen.getByText('book_hotel')).toBeTruthy();
 
     // Switch to chaos-session and scrub to end
     const scenarioSelect = screen.getByRole('combobox', { name: /Scenario/i });
@@ -65,7 +105,7 @@ describe('@speakui/playground interactive workbench', () => {
     expect(screen.getByText(/Legacy v0.9 "theme" property is invalid/i)).toBeTruthy();
 
     // Active surface stays healthy
-    expect(screen.getByText('Option #1')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Le Petit Plateau Inn' })).toBeTruthy();
 
     // Time-travel Jump back to frame 3 (createSurface)
     const jumpButtons = screen.getAllByRole('button', { name: 'Jump' });
@@ -103,9 +143,13 @@ describe('@speakui/playground interactive workbench', () => {
 
   it('renders narrative text and A2UI surfaces in exact chronological interleaved order', async () => {
     const { container } = render(<App />);
+    const user = userEvent.setup();
 
-    const scrubber = screen.getByRole('slider', { name: /Timeline scrubber/i });
-    fireEvent.change(scrubber, { target: { value: '12' } });
+    const scenarioSelect = screen.getByRole('combobox', { name: /Scenario/i });
+    await user.selectOptions(scenarioSelect, 'expense-report');
+
+    const scrubber = screen.getByRole('slider', { name: /Timeline scrubber/i }) as HTMLInputElement;
+    fireEvent.change(scrubber, { target: { value: scrubber.max } });
 
     const feedContainer = screen.getByTestId('conversation-feed');
     const orderedKinds = Array.from(feedContainer.children).map((el) => ({
@@ -115,13 +159,81 @@ describe('@speakui/playground interactive workbench', () => {
     }));
 
     expect(orderedKinds).toEqual([
-      { kind: 'text', role: 'user', surface: null },
       { kind: 'text', role: 'assistant', surface: null },
-      { kind: 'surface', role: null, surface: 'montreal-trip' },
-      { kind: 'text', role: 'assistant', surface: null },
+      { kind: 'surface', role: null, surface: 'expense-approval' },
       { kind: 'text', role: 'assistant', surface: null },
     ]);
 
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('auto-scrolls StreamInspector to bottom by default and pauses when scrolled up', () => {
+    const makeEntry = (index: number): ProtocolLogEntry => ({
+      id: `entry-${index}`,
+      frameCursor: index,
+      operation: 'updateDataModel',
+      surfaceId: 'montreal-trip',
+      payload: { index },
+      ok: true,
+      errors: [],
+    });
+
+    const initialEntries = [makeEntry(1), makeEntry(2)];
+    const { rerender } = render(
+      <StreamInspector entries={initialEntries} currentCursor={2} onSeek={vi.fn()} />,
+    );
+
+    const region = screen.getByRole('region', { name: 'Protocol stream inspector' });
+    const list = within(region).getByRole('list');
+    const scrollContainer = list.parentElement as HTMLDivElement;
+
+    let simulatedScrollHeight = 500;
+    Object.defineProperty(scrollContainer, 'clientHeight', {
+      configurable: true,
+      get: () => 200,
+    });
+    Object.defineProperty(scrollContainer, 'scrollHeight', {
+      configurable: true,
+      get: () => simulatedScrollHeight,
+    });
+
+    // New frame arrives while pinned to bottom -> scrolls to new bottom
+    simulatedScrollHeight = 650;
+    rerender(
+      <StreamInspector
+        entries={[...initialEntries, makeEntry(3)]}
+        currentCursor={3}
+        onSeek={vi.fn()}
+      />,
+    );
+    expect(scrollContainer.scrollTop).toBe(650);
+
+    // User scrolls up away from bottom -> auto-scroll pauses for subsequent entries
+    scrollContainer.scrollTop = 100;
+    fireEvent.scroll(scrollContainer);
+
+    simulatedScrollHeight = 800;
+    rerender(
+      <StreamInspector
+        entries={[...initialEntries, makeEntry(3), makeEntry(4)]}
+        currentCursor={4}
+        onSeek={vi.fn()}
+      />,
+    );
+    expect(scrollContainer.scrollTop).toBe(100);
+
+    // User scrolls back near the bottom -> auto-scroll resumes
+    scrollContainer.scrollTop = 590;
+    fireEvent.scroll(scrollContainer);
+
+    simulatedScrollHeight = 950;
+    rerender(
+      <StreamInspector
+        entries={[...initialEntries, makeEntry(3), makeEntry(4), makeEntry(5)]}
+        currentCursor={5}
+        onSeek={vi.fn()}
+      />,
+    );
+    expect(scrollContainer.scrollTop).toBe(950);
   });
 });

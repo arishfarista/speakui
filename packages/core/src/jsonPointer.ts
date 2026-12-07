@@ -18,6 +18,33 @@ export function isValidJsonPointer(pointer: string): boolean {
 }
 
 /**
+ * Validates either an absolute JSON Pointer or a relative binding path inside a ChildList template.
+ */
+export function isValidBindingPath(path: string): boolean {
+  if (path === '' || path.startsWith('/')) {
+    return isValidJsonPointer(path);
+  }
+  if (path.trim() !== path || path.length === 0 || path.includes('//')) {
+    return false;
+  }
+  return parseJsonPointerSegments(`/${path}`).ok;
+}
+
+/**
+ * Resolves a binding path against an optional template item scope path (e.g. "/trip/filteredHotels/0").
+ */
+export function resolveScopedPath(scopePath: string | undefined, bindingPath: string): string {
+  if (bindingPath === '' || bindingPath.startsWith('/')) {
+    return bindingPath;
+  }
+  if (scopePath === undefined || scopePath === '' || scopePath === '/') {
+    return `/${bindingPath}`;
+  }
+  const normalizedScope = scopePath.endsWith('/') ? scopePath.slice(0, -1) : scopePath;
+  return `${normalizedScope}/${bindingPath}`;
+}
+
+/**
  * Parses a JSON Pointer into unescaped path segments, rejecting prototype-polluting keys.
  */
 export function parseJsonPointerSegments(pointer: string): PointerParseResult {

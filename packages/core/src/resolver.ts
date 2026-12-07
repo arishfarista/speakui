@@ -1,4 +1,9 @@
-import { getAtPointer, isValidJsonPointer, type DataObject } from './jsonPointer.js';
+import {
+  getAtPointer,
+  isValidBindingPath,
+  resolveScopedPath,
+  type DataObject,
+} from './jsonPointer.js';
 import type {
   CheckRule,
   DynamicBoolean,
@@ -17,6 +22,7 @@ import {
 export interface ResolveContext {
   readonly dataModel: DataObject;
   readonly index?: number;
+  readonly scopePath?: string;
   readonly maxDepth?: number;
 }
 
@@ -47,7 +53,8 @@ export function resolveDynamicValue(value: unknown, ctx: ResolveContext, depth =
   }
 
   if (isDataBinding(value)) {
-    return getAtPointer(ctx.dataModel, value['@path']);
+    const targetPath = resolveScopedPath(ctx.scopePath, value['@path']);
+    return getAtPointer(ctx.dataModel, targetPath);
   }
 
   if (isFunctionCall(value)) {
@@ -269,8 +276,9 @@ function interpolateTemplate(template: string, ctx: ResolveContext): string {
       const offset = offsetStr !== undefined ? Number(offsetStr) : 0;
       return String((ctx.index ?? 0) + offset);
     }
-    if (expr.startsWith('/') && isValidJsonPointer(expr)) {
-      const val = getAtPointer(ctx.dataModel, expr);
+    if (isValidBindingPath(expr)) {
+      const targetPath = resolveScopedPath(ctx.scopePath, expr);
+      const val = getAtPointer(ctx.dataModel, targetPath);
       if (val === undefined || val === null) {
         return '';
       }

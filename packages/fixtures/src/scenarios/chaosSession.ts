@@ -107,7 +107,7 @@ export const chaosSessionFixture: FixtureScenario = {
             {
               id: 'bad-binding-text',
               component: 'Text',
-              text: { '@path': 'missing-leading-slash' },
+              text: { '@path': '/trip/~2bad-escape' },
             },
           ],
         },

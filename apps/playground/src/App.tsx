@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { parseAgentMessage, toErrorEnvelope, type RendererToAgentMessage } from '@speakui/core';
 import {
+  A2UI_PROTOCOL_VERSION,
+  parseAgentMessage,
+  toErrorEnvelope,
+  type AgentToRendererMessage,
+  type RendererToAgentMessage,
+} from '@speakui/core';
+import {
+  computeFilteredMontrealHotels,
   FIXTURE_SCENARIOS,
   FixturePlayer,
   getFixtureById,
+  MONTREAL_HOTELS,
   reduceConversationFeed,
   type ConversationFeedItem,
+  type MontrealHotel,
 } from '@speakui/fixtures';
 import { ConversationCanvas } from './components/ConversationCanvas.js';
 import { DebuggerDrawer } from './components/DebuggerDrawer.js';
@@ -166,6 +175,118 @@ export function App(): ReactElement {
         },
       ]);
 
+      if ('action' in envelope && actionName === 'book_hotel') {
+        if (player.store.getDataAtPath('montreal-trip', '/trip/bookingConfirmed') === true) {
+          return;
+        }
+        const ctx = envelope.action.context;
+        const hotelId = typeof ctx['hotelId'] === 'string' ? ctx['hotelId'] : null;
+        const hotelName =
+          typeof ctx['hotelName'] === 'string' ? ctx['hotelName'] : 'Selected Hotel';
+        const nights = typeof ctx['nights'] === 'number' ? ctx['nights'] : 3;
+        const total = typeof ctx['total'] === 'number' ? ctx['total'] : 0;
+
+        const confirmMessages: readonly AgentToRendererMessage[] = [
+          {
+            version: A2UI_PROTOCOL_VERSION,
+            updateDataModel: {
+              surfaceId: 'montreal-trip',
+              path: '/trip/selectedHotelId',
+              value: hotelId,
+            },
+          },
+          {
+            version: A2UI_PROTOCOL_VERSION,
+            updateDataModel: {
+              surfaceId: 'montreal-trip',
+              path: '/trip/bookingConfirmed',
+              value: true,
+            },
+          },
+          {
+            version: A2UI_PROTOCOL_VERSION,
+            updateComponents: {
+              surfaceId: 'montreal-trip',
+              components: [
+                {
+                  id: 'booking-receipt',
+                  component: 'Card',
+                  child: 'booking-receipt-body',
+                  '@accessibility': {
+                    label: 'Booking confirmation receipt',
+                    live: 'assertive',
+                  },
+                },
+                {
+                  id: 'booking-receipt-body',
+                  component: 'Column',
+                  children: [
+                    'booking-receipt-badge',
+                    'booking-receipt-title',
+                    'booking-receipt-summary',
+                  ],
+                },
+                {
+                  id: 'booking-receipt-badge',
+                  component: 'Badge',
+                  text: 'Booking Confirmed',
+                },
+                {
+                  id: 'booking-receipt-title',
+                  component: 'Text',
+                  variant: 'h3',
+                  text: `${hotelName} — Montreal, QC`,
+                },
+                {
+                  id: 'booking-receipt-summary',
+                  component: 'Text',
+                  text: `Reserved for ${nights} nights · Total $${total}. Confirmation details sent to your email.`,
+                },
+                {
+                  id: 'root',
+                  component: 'Column',
+                  children: [
+                    'booking-receipt',
+                    'trip-header',
+                    'controls-card',
+                    'match-summary',
+                    'email-input',
+                    'hotels-list',
+                  ],
+                },
+              ],
+            },
+          },
+        ];
+
+        const logsToAdd: ProtocolLogEntry[] = [];
+        for (let i = 0; i < confirmMessages.length; i += 1) {
+          const msg = confirmMessages[i];
+          if (!msg) continue;
+          player.store.applyAgentMessage(msg);
+          const info = classifyAgentPayload(msg);
+          logsToAdd.push({
+            id: `sim-booking-${Date.now()}-${i}`,
+            frameCursor: null,
+            operation: info.operation,
+            surfaceId: info.surfaceId,
+            payload: msg,
+            ok: true,
+            errors: [],
+            injected: true,
+          });
+        }
+        setInjectedLogs((prev) => [...prev, ...logsToAdd]);
+        setExtraFeed((prev) =>
+          reduceConversationFeed(prev, {
+            kind: 'textChunk',
+            id: `booking-confirm-${Date.now()}`,
+            role: 'assistant',
+            text: `Booking confirmed for **${hotelName}** (${nights} nights, **$${total}** total)! Your confirmation banner is now displayed on the surface.`,
+          }),
+        );
+      }
+
       const matched = player
         .evaluateBranches({ actionName })
         .filter((b) => b.when.actionName === actionName && !appliedBranches.has(b.id));
@@ -175,6 +296,98 @@ export function App(): ReactElement {
       }
     },
     [appliedBranches, player],
+  );
+
+  const handleDataChange = useCallback(
+    (surfaceId: string, path: string, value: unknown) => {
+      if (surfaceId !== 'montreal-trip') {
+        return;
+      }
+      if (path !== '/trip/budget' && path !== '/trip/nights') {
+        return;
+      }
+
+      const rawHotels = player.store.getDataAtPath('montreal-trip', '/trip/hotels');
+      const hotels = Array.isArray(rawHotels)
+        ? (rawHotels as readonly MontrealHotel[])
+        : MONTREAL_HOTELS;
+
+      const rawNights =
+        path === '/trip/nights'
+          ? value
+          : player.store.getDataAtPath('montreal-trip', '/trip/nights');
+      const rawBudget =
+        path === '/trip/budget'
+          ? value
+          : player.store.getDataAtPath('montreal-trip', '/trip/budget');
+
+      const nights = typeof rawNights === 'number' ? rawNights : 3;
+      const budget = typeof rawBudget === 'number' ? rawBudget : 220;
+      const { filteredHotels, matchSummary } = computeFilteredMontrealHotels(
+        hotels,
+        nights,
+        budget,
+      );
+
+      const filterMsg: AgentToRendererMessage = {
+        version: A2UI_PROTOCOL_VERSION,
+        updateDataModel: {
+          surfaceId: 'montreal-trip',
+          path: '/trip/filteredHotels',
+          value: filteredHotels,
+        },
+      };
+      const summaryMsg: AgentToRendererMessage = {
+        version: A2UI_PROTOCOL_VERSION,
+        updateDataModel: {
+          surfaceId: 'montreal-trip',
+          path: '/trip/matchSummary',
+          value: matchSummary,
+        },
+      };
+
+      player.store.applyAgentMessage(filterMsg);
+      player.store.applyAgentMessage(summaryMsg);
+
+      const logTimestamp = Date.now();
+      setInjectedLogs((prev) => [
+        ...prev,
+        {
+          id: `sim-filter-${prev.length + 1}-${logTimestamp}`,
+          frameCursor: null,
+          operation: 'updateDataModel',
+          surfaceId: 'montreal-trip',
+          payload: filterMsg,
+          ok: true,
+          errors: [],
+          injected: true,
+        },
+      ]);
+
+      const filterActionEnvelope: RendererToAgentMessage = {
+        version: A2UI_PROTOCOL_VERSION,
+        action: {
+          surfaceId: 'montreal-trip',
+          sourceComponentId: path === '/trip/budget' ? 'budget-slider' : 'nights-slider',
+          name: 'filter_hotels',
+          context: {
+            budget,
+            nights,
+            matchCount: filteredHotels.length,
+          },
+          timestamp: new Date().toISOString(),
+        },
+      };
+      setLiveActions((prev) => [
+        ...prev,
+        {
+          id: `sim-filter-action-${prev.length + 1}-${logTimestamp}`,
+          source: 'live',
+          envelope: filterActionEnvelope,
+        },
+      ]);
+    },
+    [player],
   );
 
   const handleError = useCallback((envelope: RendererToAgentMessage) => {
@@ -343,6 +556,7 @@ export function App(): ReactElement {
             onApplyBranch={handleApplyBranch}
             onAction={handleAction}
             onError={handleError}
+            onDataChange={handleDataChange}
             onSubmitPrompt={handleSubmitPrompt}
             onStepForward={() => player.stepForward()}
             onPlay={() => player.play()}

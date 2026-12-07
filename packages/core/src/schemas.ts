@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidJsonPointer } from './jsonPointer.js';
+import { isValidBindingPath, isValidJsonPointer } from './jsonPointer.js';
 import {
   DEFAULT_MAX_COMPONENTS,
   DEFAULT_MAX_DEPTH,
@@ -25,11 +25,15 @@ export const JsonPointerSchema = z
   .string()
   .refine(isValidJsonPointer, { message: 'Invalid RFC 6901 JSON Pointer' });
 
+export const BindingPathSchema = z
+  .string()
+  .refine(isValidBindingPath, { message: 'Invalid A2UI binding path' });
+
 export const ComponentIdSchema = z.string().min(1);
 
 export const DataBindingSchema = z
   .object({
-    '@path': JsonPointerSchema,
+    '@path': BindingPathSchema,
   })
   .strict();
 
@@ -206,11 +210,11 @@ function validateNestedValue(
           message: 'DataBinding object with "@path" must not contain extra keys',
         });
       }
-      if (typeof pointerVal !== 'string' || !isValidJsonPointer(pointerVal)) {
+      if (typeof pointerVal !== 'string' || !isValidBindingPath(pointerVal)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: [...current.path, '@path'],
-          message: `Invalid RFC 6901 JSON Pointer in "@path": ${JSON.stringify(pointerVal)}`,
+          message: `Invalid binding path in "@path": ${JSON.stringify(pointerVal)}`,
         });
       }
     }

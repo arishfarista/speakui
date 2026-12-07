@@ -1,4 +1,12 @@
-import { useId, type ComponentType, type ReactElement, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import {
   A2UI_PROTOCOL_VERSION,
   isPlainRecord,
@@ -42,9 +50,11 @@ export interface CatalogComponentProps {
   readonly surfaceId: string;
   readonly store: SurfaceStore;
   readonly index?: number | undefined;
+  readonly scopePath?: string | undefined;
   readonly renderChildren: () => ReactNode;
   readonly onAction?: ((envelope: RendererToAgentMessage) => void) | undefined;
   readonly onError?: ((envelope: RendererToAgentMessage) => void) | undefined;
+  readonly onDataChange?: ((surfaceId: string, path: string, value: unknown) => void) | undefined;
 }
 
 export type CatalogRegistry = Readonly<Record<string, ComponentType<CatalogComponentProps>>>;
@@ -64,11 +74,12 @@ function useAccessibility(
   surfaceId: string,
   node: ComponentNode,
   index?: number,
+  scopePath?: string,
 ): ResolvedAccessibility {
   const a11y = node['@accessibility'];
-  const rawLabel = useBoundValue(store, surfaceId, a11y?.label, index);
-  const rawDesc = useBoundValue(store, surfaceId, a11y?.description, index);
-  const rawHidden = useBoundValue(store, surfaceId, a11y?.hidden, index);
+  const rawLabel = useBoundValue(store, surfaceId, a11y?.label, index, scopePath);
+  const rawDesc = useBoundValue(store, surfaceId, a11y?.description, index, scopePath);
+  const rawHidden = useBoundValue(store, surfaceId, a11y?.hidden, index, scopePath);
 
   return {
     hidden: rawHidden === true,
@@ -93,14 +104,15 @@ function ColumnComponent({
   surfaceId,
   store,
   index,
+  scopePath,
   renderChildren,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
   if (a11y.hidden) return null;
 
   return (
     <div
-      className="flex flex-col gap-3"
+      className="flex min-w-0 flex-col gap-3"
       aria-label={a11y.label}
       aria-live={a11y.live}
       data-a2ui-id={node.id}
@@ -115,14 +127,15 @@ function RowComponent({
   surfaceId,
   store,
   index,
+  scopePath,
   renderChildren,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
   if (a11y.hidden) return null;
 
   return (
     <div
-      className="flex flex-row flex-wrap items-end gap-3"
+      className="flex flex-row flex-wrap items-center justify-between gap-2"
       aria-label={a11y.label}
       aria-live={a11y.live}
       data-a2ui-id={node.id}
@@ -137,13 +150,14 @@ function CardComponent({
   surfaceId,
   store,
   index,
+  scopePath,
   renderChildren,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
   if (a11y.hidden) return null;
 
   const className =
-    'rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900';
+    'h-full rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900';
 
   if (a11y.label !== undefined) {
     const landmarkLabel = index !== undefined ? `${a11y.label} ${index + 1}` : a11y.label;
@@ -189,17 +203,27 @@ function ListComponent({
   surfaceId,
   store,
   index,
+  scopePath,
   renderChildren,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
   if (a11y.hidden) return null;
+
+  const layout = typeof node['layout'] === 'string' ? node['layout'] : 'vertical';
+  const listClassName =
+    layout === 'grid'
+      ? 'm-0 grid list-none grid-cols-1 gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3'
+      : layout === 'carousel'
+        ? 'm-0 flex list-none gap-4 overflow-x-auto p-0 pb-2 [&>li]:min-w-[260px] [&>li]:flex-1'
+        : 'm-0 flex list-none flex-col gap-2 p-0';
 
   return (
     <ul
       aria-label={a11y.label ?? 'List'}
       aria-live={a11y.live}
       data-a2ui-id={node.id}
-      className="m-0 flex list-none flex-col gap-2 p-0"
+      {...(layout === 'carousel' ? { tabIndex: 0 } : {})}
+      className={listClassName}
     >
       {renderChildren()}
     </ul>
@@ -211,9 +235,12 @@ function TextComponent({
   surfaceId,
   store,
   index,
+  scopePath,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
-  const textValue = toDisplayString(useBoundValue(store, surfaceId, node['text'], index));
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
+  const textValue = toDisplayString(
+    useBoundValue(store, surfaceId, node['text'], index, scopePath),
+  );
   if (a11y.hidden) return null;
 
   const variant = typeof node['variant'] === 'string' ? node['variant'] : 'body';
@@ -274,10 +301,11 @@ function BadgeComponent({
   surfaceId,
   store,
   index,
+  scopePath,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
   const rawContent = node['text'] !== undefined ? node['text'] : node['label'];
-  const content = toDisplayString(useBoundValue(store, surfaceId, rawContent, index));
+  const content = toDisplayString(useBoundValue(store, surfaceId, rawContent, index, scopePath));
   if (a11y.hidden) return null;
 
   return (
@@ -297,34 +325,60 @@ function ImageComponent({
   surfaceId,
   store,
   index,
+  scopePath,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
   const rawUrl = node['url'] ?? node['src'] ?? node['imageUrl'];
-  const resolvedUrl = toDisplayString(useBoundValue(store, surfaceId, rawUrl, index));
+  const resolvedUrl = toDisplayString(useBoundValue(store, surfaceId, rawUrl, index, scopePath));
   const resolvedAlt = toDisplayString(
-    useBoundValue(store, surfaceId, node['alt'] ?? node['description'], index),
+    useBoundValue(store, surfaceId, node['alt'] ?? node['description'], index, scopePath),
   );
   if (a11y.hidden) return null;
 
-  if (!isSafeUrl(resolvedUrl)) {
+  const altText = a11y.label ?? resolvedAlt ?? '';
+  const isHttpsImage =
+    resolvedUrl.trim().toLowerCase().startsWith('https://') && isSafeUrl(resolvedUrl);
+
+  if (!isHttpsImage) {
     return (
       <div
         role="status"
         data-a2ui-id={node.id}
-        className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+        className="flex aspect-[16/10] w-full items-center justify-center rounded-lg border border-amber-300 bg-amber-50 p-3 text-center text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
       >
         Blocked unsafe image URL for {node.id}
       </div>
     );
   }
 
+  if (failedUrl === resolvedUrl) {
+    return (
+      <div
+        role="img"
+        aria-label={altText || `Unavailable image ${node.id}`}
+        data-a2ui-id={node.id}
+        className="flex aspect-[16/10] w-full flex-col items-center justify-center rounded-lg border border-slate-200 bg-gradient-to-br from-slate-100 to-slate-200 p-3 text-center text-xs text-slate-600 dark:border-slate-700 dark:from-slate-800 dark:to-slate-900 dark:text-slate-300"
+      >
+        <span className="font-medium text-slate-700 dark:text-slate-200">
+          Image preview unavailable offline
+        </span>
+        {altText ? <span className="mt-1 line-clamp-2 opacity-80">{altText}</span> : null}
+      </div>
+    );
+  }
+
   return (
-    <img
-      src={resolvedUrl}
-      alt={a11y.label ?? resolvedAlt ?? ''}
-      data-a2ui-id={node.id}
-      className="max-h-72 w-auto rounded-lg object-cover"
-    />
+    <div className="aspect-[16/10] w-full overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800">
+      <img
+        src={resolvedUrl}
+        alt={altText}
+        loading="lazy"
+        onError={() => setFailedUrl(resolvedUrl)}
+        data-a2ui-id={node.id}
+        className="h-full w-full object-cover"
+      />
+    </div>
   );
 }
 
@@ -333,12 +387,13 @@ function LinkComponent({
   surfaceId,
   store,
   index,
+  scopePath,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
   const rawUrl = node['url'] ?? node['href'];
-  const resolvedUrl = toDisplayString(useBoundValue(store, surfaceId, rawUrl, index));
+  const resolvedUrl = toDisplayString(useBoundValue(store, surfaceId, rawUrl, index, scopePath));
   const rawLabel = node['label'] ?? node['text'] ?? resolvedUrl;
-  const label = toDisplayString(useBoundValue(store, surfaceId, rawLabel, index));
+  const label = toDisplayString(useBoundValue(store, surfaceId, rawLabel, index, scopePath));
   if (a11y.hidden) return null;
 
   if (!isSafeUrl(resolvedUrl)) {
@@ -373,10 +428,11 @@ function MarkdownTextComponent({
   surfaceId,
   store,
   index,
+  scopePath,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
   const rawContent = node['text'] ?? node['content'];
-  const content = toDisplayString(useBoundValue(store, surfaceId, rawContent, index));
+  const content = toDisplayString(useBoundValue(store, surfaceId, rawContent, index, scopePath));
   if (a11y.hidden) return null;
 
   return (
@@ -395,13 +451,15 @@ function ButtonComponent({
   surfaceId,
   store,
   index,
+  scopePath,
   onAction,
 }: CatalogComponentProps): ReactElement | null {
   const errorId = useId();
-  const a11y = useAccessibility(store, surfaceId, node, index);
-  const checks = useCheckValidation(store, surfaceId, node['@checks'], index);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
+  const checks = useCheckValidation(store, surfaceId, node['@checks'], index, scopePath);
   const rawLabel = node['label'] ?? node['text'] ?? node.id;
-  const label = toDisplayString(useBoundValue(store, surfaceId, rawLabel, index));
+  const label = toDisplayString(useBoundValue(store, surfaceId, rawLabel, index, scopePath));
+  const disabledValue = useBoundValue(store, surfaceId, node['disabled'], index, scopePath);
   if (a11y.hidden) return null;
 
   const handlePress = (): void => {
@@ -428,6 +486,7 @@ function ButtonComponent({
     const resolvedContext = resolveContextObject(contextTemplate, {
       dataModel: surface?.dataModel ?? {},
       ...(index !== undefined ? { index } : {}),
+      ...(scopePath !== undefined ? { scopePath } : {}),
     });
 
     const metadata = surface?.sendDataModel ? { dataModel: surface.dataModel } : undefined;
@@ -451,7 +510,7 @@ function ButtonComponent({
     <div className="flex flex-col gap-1" data-a2ui-id={node.id}>
       <AriaButton
         type="button"
-        isDisabled={!checks.valid || node['disabled'] === true}
+        isDisabled={!checks.valid || disabledValue === true}
         {...(a11y.label !== undefined ? { 'aria-label': a11y.label } : {})}
         {...(!checks.valid ? { 'aria-describedby': errorId } : {})}
         onPress={handlePress}
@@ -473,19 +532,22 @@ function TextFieldComponent({
   surfaceId,
   store,
   index,
+  scopePath,
+  onDataChange,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
-  const checks = useCheckValidation(store, surfaceId, node['@checks'], index);
-  const boundPath = extractBoundPath(node['value']);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
+  const checks = useCheckValidation(store, surfaceId, node['@checks'], index, scopePath);
+  const boundPath = extractBoundPath(node['value'], scopePath);
   const boundVal = useSurfaceDataPath(store, surfaceId, boundPath);
   const fallbackVal = useBoundValue(
     store,
     surfaceId,
     boundPath === undefined ? node['value'] : undefined,
     index,
+    scopePath,
   );
   const label = toDisplayString(
-    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index),
+    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index, scopePath),
   );
   if (a11y.hidden) return null;
 
@@ -497,6 +559,7 @@ function TextFieldComponent({
       onChange={(nextVal) => {
         if (boundPath !== undefined) {
           store.setDataAtPath(surfaceId, boundPath, nextVal);
+          onDataChange?.(surfaceId, boundPath, nextVal);
         }
       }}
       isInvalid={!checks.valid}
@@ -529,19 +592,22 @@ function NumberFieldComponent({
   surfaceId,
   store,
   index,
+  scopePath,
+  onDataChange,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
-  const checks = useCheckValidation(store, surfaceId, node['@checks'], index);
-  const boundPath = extractBoundPath(node['value']);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
+  const checks = useCheckValidation(store, surfaceId, node['@checks'], index, scopePath);
+  const boundPath = extractBoundPath(node['value'], scopePath);
   const boundVal = useSurfaceDataPath(store, surfaceId, boundPath);
   const fallbackVal = useBoundValue(
     store,
     surfaceId,
     boundPath === undefined ? node['value'] : undefined,
     index,
+    scopePath,
   );
   const label = toDisplayString(
-    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index),
+    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index, scopePath),
   );
   if (a11y.hidden) return null;
 
@@ -562,6 +628,7 @@ function NumberFieldComponent({
       onChange={(nextNum) => {
         if (boundPath !== undefined && Number.isFinite(nextNum)) {
           store.setDataAtPath(surfaceId, boundPath, nextNum);
+          onDataChange?.(surfaceId, boundPath, nextNum);
         }
       }}
       data-a2ui-id={node.id}
@@ -606,37 +673,70 @@ function SliderComponent({
   surfaceId,
   store,
   index,
+  scopePath,
+  onDataChange,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
-  const boundPath = extractBoundPath(node['value']);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
+  const boundPath = extractBoundPath(node['value'], scopePath);
   const boundVal = useSurfaceDataPath(store, surfaceId, boundPath);
   const fallbackVal = useBoundValue(
     store,
     surfaceId,
     boundPath === undefined ? node['value'] : undefined,
     index,
+    scopePath,
   );
   const label = toDisplayString(
-    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index),
+    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index, scopePath),
   );
-  if (a11y.hidden) return null;
-
   const minValue = typeof node['min'] === 'number' ? node['min'] : 0;
   const maxValue = typeof node['max'] === 'number' ? node['max'] : 100;
   const step = typeof node['step'] === 'number' ? node['step'] : 1;
   const rawNum = boundPath !== undefined ? boundVal : fallbackVal;
   const currentNum = typeof rawNum === 'number' && Number.isFinite(rawNum) ? rawNum : minValue;
 
+  const [draftValue, setDraftValue] = useState<number | null>(null);
+  const isPointerDraggingRef = useRef(false);
+  const lastCommittedRef = useRef<number>(currentNum);
+
+  useEffect(() => {
+    lastCommittedRef.current = currentNum;
+  }, [currentNum]);
+
+  if (a11y.hidden) return null;
+
+  const commitValue = (nextVal: number): void => {
+    if (boundPath === undefined || nextVal === lastCommittedRef.current) {
+      return;
+    }
+    lastCommittedRef.current = nextVal;
+    store.setDataAtPath(surfaceId, boundPath, nextVal);
+    onDataChange?.(surfaceId, boundPath, nextVal);
+  };
+
   return (
     <AriaSlider
-      value={currentNum}
+      value={draftValue ?? currentNum}
       minValue={minValue}
       maxValue={maxValue}
       step={step}
       {...(a11y.label !== undefined ? { 'aria-label': a11y.label } : {})}
       onChange={(nextVal) => {
-        if (boundPath !== undefined && typeof nextVal === 'number') {
-          store.setDataAtPath(surfaceId, boundPath, nextVal);
+        if (typeof nextVal !== 'number') {
+          return;
+        }
+        if (isPointerDraggingRef.current) {
+          setDraftValue(nextVal);
+          return;
+        }
+        setDraftValue(null);
+        commitValue(nextVal);
+      }}
+      onChangeEnd={(finalVal) => {
+        isPointerDraggingRef.current = false;
+        setDraftValue(null);
+        if (typeof finalVal === 'number') {
+          commitValue(finalVal);
         }
       }}
       data-a2ui-id={node.id}
@@ -646,13 +746,37 @@ function SliderComponent({
         <AriaLabel className="font-medium text-slate-800 dark:text-slate-200">{label}</AriaLabel>
         <AriaSliderOutput className="font-mono text-xs text-slate-600 dark:text-slate-300" />
       </div>
-      <AriaSliderTrack className="relative flex h-6 w-full cursor-pointer items-center">
-        <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700" />
-        <AriaSliderThumb
-          aria-label={a11y.label ?? label}
-          className={`top-1/2 h-4 w-4 rounded-full border-2 border-indigo-600 bg-white shadow-sm dark:border-indigo-400 dark:bg-slate-900 ${FOCUS_RING}`}
-        />
-      </AriaSliderTrack>
+      <div
+        className="w-full"
+        onPointerDownCapture={(e) => {
+          if (e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            isPointerDraggingRef.current = true;
+          }
+        }}
+        onMouseDownCapture={(e) => {
+          if (e.button === 0 && !e.altKey && !e.ctrlKey && !e.metaKey) {
+            isPointerDraggingRef.current = true;
+          }
+        }}
+        onTouchStartCapture={() => {
+          isPointerDraggingRef.current = true;
+        }}
+        onPointerCancelCapture={() => {
+          isPointerDraggingRef.current = false;
+          setDraftValue(null);
+        }}
+        onKeyDownCapture={() => {
+          isPointerDraggingRef.current = false;
+        }}
+      >
+        <AriaSliderTrack className="relative flex h-6 w-full cursor-pointer items-center">
+          <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700" />
+          <AriaSliderThumb
+            aria-label={a11y.label ?? label}
+            className={`top-1/2 h-4 w-4 rounded-full border-2 border-indigo-600 bg-white shadow-sm dark:border-indigo-400 dark:bg-slate-900 ${FOCUS_RING}`}
+          />
+        </AriaSliderTrack>
+      </div>
       {a11y.description ? (
         <p className="text-xs text-slate-600 dark:text-slate-400">{a11y.description}</p>
       ) : null}
@@ -665,19 +789,22 @@ function CheckboxComponent({
   surfaceId,
   store,
   index,
+  scopePath,
+  onDataChange,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
-  const checks = useCheckValidation(store, surfaceId, node['@checks'], index);
-  const boundPath = extractBoundPath(node['value']);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
+  const checks = useCheckValidation(store, surfaceId, node['@checks'], index, scopePath);
+  const boundPath = extractBoundPath(node['value'], scopePath);
   const boundVal = useSurfaceDataPath(store, surfaceId, boundPath);
   const fallbackVal = useBoundValue(
     store,
     surfaceId,
     boundPath === undefined ? node['value'] : undefined,
     index,
+    scopePath,
   );
   const label = toDisplayString(
-    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index),
+    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index, scopePath),
   );
   if (a11y.hidden) return null;
 
@@ -692,6 +819,7 @@ function CheckboxComponent({
         onChange={(checked) => {
           if (boundPath !== undefined) {
             store.setDataAtPath(surfaceId, boundPath, checked);
+            onDataChange?.(surfaceId, boundPath, checked);
           }
         }}
         className="group flex cursor-pointer items-center gap-2 text-sm text-slate-800 dark:text-slate-200"
@@ -745,21 +873,24 @@ function SelectComponent({
   surfaceId,
   store,
   index,
+  scopePath,
+  onDataChange,
 }: CatalogComponentProps): ReactElement | null {
-  const a11y = useAccessibility(store, surfaceId, node, index);
-  const checks = useCheckValidation(store, surfaceId, node['@checks'], index);
-  const boundPath = extractBoundPath(node['value']);
+  const a11y = useAccessibility(store, surfaceId, node, index, scopePath);
+  const checks = useCheckValidation(store, surfaceId, node['@checks'], index, scopePath);
+  const boundPath = extractBoundPath(node['value'], scopePath);
   const boundVal = useSurfaceDataPath(store, surfaceId, boundPath);
   const fallbackVal = useBoundValue(
     store,
     surfaceId,
     boundPath === undefined ? node['value'] : undefined,
     index,
+    scopePath,
   );
   const label = toDisplayString(
-    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index),
+    useBoundValue(store, surfaceId, node['label'] ?? a11y.label ?? node.id, index, scopePath),
   );
-  const rawOptions = useBoundValue(store, surfaceId, node['options'], index);
+  const rawOptions = useBoundValue(store, surfaceId, node['options'], index, scopePath);
   if (a11y.hidden) return null;
 
   const options = normalizeSelectOptions(rawOptions);
@@ -774,6 +905,7 @@ function SelectComponent({
       onSelectionChange={(key) => {
         if (boundPath !== undefined && key !== null) {
           store.setDataAtPath(surfaceId, boundPath, String(key));
+          onDataChange?.(surfaceId, boundPath, String(key));
         }
       }}
       data-a2ui-id={node.id}

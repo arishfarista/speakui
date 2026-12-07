@@ -3,10 +3,12 @@ import {
   evaluateChecks,
   evaluateFunctionCall,
   getAtPointer,
+  isValidBindingPath,
   resolveContextObject,
   resolveDynamicNumber,
   resolveDynamicString,
   resolveSafeUrl,
+  resolveScopedPath,
   setAtPointer,
 } from '../src/index.js';
 
@@ -131,5 +133,39 @@ describe('JSON Pointer & dynamic binding resolver', () => {
       email: 'ada@example.com',
       summary: 'Submitted by ada@example.com',
     });
+  });
+
+  it('resolves template-scoped relative paths alongside root JSON pointers', () => {
+    expect(isValidBindingPath('name')).toBe(true);
+    expect(isValidBindingPath('details/rate')).toBe(true);
+    expect(isValidBindingPath('/trip/~2bad')).toBe(false);
+    expect(isValidBindingPath('  ')).toBe(false);
+    expect(resolveScopedPath('/trip/filteredHotels/1', 'name')).toBe('/trip/filteredHotels/1/name');
+    expect(resolveScopedPath('/trip/filteredHotels/1', '/trip/nights')).toBe('/trip/nights');
+
+    const ctx = {
+      dataModel: {
+        trip: {
+          nights: 3,
+          filteredHotels: [
+            { name: 'Le Petit Plateau Inn', rate: 145, totalPrice: 435 },
+            { name: 'Hôtel Vieux-Port', rate: 175, totalPrice: 525 },
+          ],
+        },
+      },
+      index: 1,
+      scopePath: '/trip/filteredHotels/1',
+    };
+
+    expect(resolveDynamicString({ '@path': 'name' }, ctx)).toBe('Hôtel Vieux-Port');
+    expect(
+      resolveDynamicString(
+        {
+          '@call': 'formatString',
+          args: { value: '${name}: $${rate}/night · $${totalPrice} for ${/trip/nights} nights' },
+        },
+        ctx,
+      ),
+    ).toBe('Hôtel Vieux-Port: $175/night · $525 for 3 nights');
   });
 });

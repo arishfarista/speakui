@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useEffect, useRef, type ReactElement } from 'react';
 import type { MessageOperation, ProtocolLogEntry } from '../types.js';
 
 export interface StreamInspectorProps {
@@ -6,6 +6,8 @@ export interface StreamInspectorProps {
   readonly currentCursor: number;
   readonly onSeek: (cursor: number) => void;
 }
+
+const AUTO_SCROLL_THRESHOLD_PX = 24;
 
 const BADGE_CLASSES: Readonly<Record<MessageOperation, string>> = {
   createSurface: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200',
@@ -20,6 +22,30 @@ export function StreamInspector({
   currentCursor,
   onSeek,
 }: StreamInspectorProps): ReactElement {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const isPinnedToBottomRef = useRef(true);
+
+  const handleScroll = (): void => {
+    const el = scrollContainerRef.current;
+    if (!el) {
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isPinnedToBottomRef.current = distanceFromBottom <= AUTO_SCROLL_THRESHOLD_PX;
+  };
+
+  useEffect(() => {
+    if (entries.length === 0) {
+      isPinnedToBottomRef.current = true;
+      return;
+    }
+    const el = scrollContainerRef.current;
+    if (!el || !isPinnedToBottomRef.current) {
+      return;
+    }
+    el.scrollTop = el.scrollHeight;
+  }, [entries]);
+
   return (
     <section
       aria-label="Protocol stream inspector"
@@ -34,7 +60,7 @@ export function StreamInspector({
         </span>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-2">
+      <div ref={scrollContainerRef} onScroll={handleScroll} className="flex-1 overflow-y-auto p-2">
         {entries.length === 0 ? (
           <p className="p-3 text-xs text-slate-500 dark:text-slate-400">
             No incoming `agent_to_renderer` frames yet. Step forward or play the stream.

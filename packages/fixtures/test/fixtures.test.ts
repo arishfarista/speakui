@@ -9,10 +9,12 @@ import {
 } from '@speakui/core';
 import {
   chaosSessionFixture,
+  computeFilteredMontrealHotels,
   expenseReportFixture,
   FIXTURE_SCENARIOS,
   FixturePlayer,
   getFixtureById,
+  MONTREAL_HOTELS,
   projectConversationFeed,
   reduceConversationFeed,
   tripPlannerFixture,
@@ -53,43 +55,66 @@ describe('Recorded A2UI v1.0 fixture catalog', () => {
 });
 
 describe('trip-planner end-to-end replay', () => {
-  it('replays markdown, bindings, slider updates, hotel filtering, and booking confirmation', () => {
+  it('streams up to the interactive checkpoint with 3 filtered Montreal hotels and pauses for user input', () => {
     const player = new FixturePlayer();
     const results = player.load(tripPlannerFixture, { initialCursor: 'end' });
 
     expect(results.every((r) => r.ok)).toBe(true);
     expect(player.getErrorEnvelopes()).toHaveLength(0);
-    expect(player.getNarrative().length).toBeGreaterThanOrEqual(4);
+    expect(player.getNarrative()).toHaveLength(2);
+    expect(player.getActions()).toHaveLength(0);
 
     const surface = player.store.getSurface('montreal-trip');
     expect(surface).toBeDefined();
-    expect(player.store.getDataAtPath('montreal-trip', '/trip/nights')).toBe(4);
+    expect(player.store.getDataAtPath('montreal-trip', '/trip/nights')).toBe(3);
     expect(player.store.getDataAtPath('montreal-trip', '/trip/budget')).toBe(220);
-    expect(player.store.getDataAtPath('montreal-trip', '/trip/bookingConfirmed')).toBe(true);
-    expect(surface?.components.has('receipt-card')).toBe(true);
-
-    const actions = player.getActions();
-    expect(actions).toHaveLength(1);
-    const firstAction = actions[0];
-    expect(firstAction && 'action' in firstAction ? firstAction.action.name : undefined).toBe(
-      'submit_booking',
+    expect(player.store.getDataAtPath('montreal-trip', '/trip/bookingConfirmed')).toBe(false);
+    expect(player.store.getDataAtPath('montreal-trip', '/trip/selectedHotelId')).toBeNull();
+    expect(player.store.getDataAtPath('montreal-trip', '/trip/matchSummary')).toBe(
+      'Showing 3 Montreal stays under $220/night for 3 nights',
     );
+
+    const allHotels = player.store.getDataAtPath('montreal-trip', '/trip/hotels') as unknown[];
+    const filteredHotels = player.store.getDataAtPath(
+      'montreal-trip',
+      '/trip/filteredHotels',
+    ) as Array<{ name: string; totalPrice: number; imageUrl: string }>;
+    expect(allHotels).toHaveLength(4);
+    expect(filteredHotels).toHaveLength(3);
+    expect(filteredHotels.map((h) => h.name)).toEqual([
+      'Le Petit Plateau Inn',
+      'Hôtel Vieux-Port',
+      'Maison Mile End',
+    ]);
+    expect(filteredHotels.map((h) => h.totalPrice)).toEqual([435, 525, 630]);
+    for (const hotel of filteredHotels) {
+      expect(hotel.imageUrl.startsWith('https://')).toBe(true);
+    }
+  });
+
+  it('recomputes filteredHotels, totalPrice, and matchSummary dynamically as budget/nights change', () => {
+    const under190 = computeFilteredMontrealHotels(MONTREAL_HOTELS, 4, 190);
+    expect(under190.filteredHotels.map((h) => h.name)).toEqual([
+      'Le Petit Plateau Inn',
+      'Hôtel Vieux-Port',
+    ]);
+    expect(under190.filteredHotels.map((h) => h.totalPrice)).toEqual([580, 700]);
+    expect(under190.matchSummary).toBe('Showing 2 Montreal stays under $190/night for 4 nights');
+
+    const under280 = computeFilteredMontrealHotels(MONTREAL_HOTELS, 2, 280);
+    expect(under280.filteredHotels).toHaveLength(4);
   });
 
   it('triggers budget-value-tier conditional branch when user drops budget slider to <= 190', () => {
     const player = new FixturePlayer();
     player.load(tripPlannerFixture);
 
-    // Advance past build UI frame (index 5)
     player.seekTo(5);
     player.store.setDataAtPath('montreal-trip', '/trip/budget', 185);
 
     const matched = player.evaluateBranches();
     expect(matched.map((b) => b.id)).toContain('budget-value-tier');
-
     expect(player.applyBranch('budget-value-tier')).toBe(true);
-    const hotels = player.store.getDataAtPath('montreal-trip', '/trip/hotels') as unknown[];
-    expect(hotels).toHaveLength(1);
   });
 });
 

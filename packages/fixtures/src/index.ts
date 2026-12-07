@@ -17,7 +17,13 @@ export {
 
 export { chaosSessionFixture } from './scenarios/chaosSession.js';
 export { expenseReportFixture } from './scenarios/expenseReport.js';
-export { tripPlannerFixture } from './scenarios/tripPlanner.js';
+export {
+  computeFilteredMontrealHotels,
+  MONTREAL_HOTELS,
+  tripPlannerFixture,
+  type FilteredMontrealHotel,
+  type MontrealHotel,
+} from './scenarios/tripPlanner.js';
 
 export type {
   AgentMessageFrame,

@@ -2,6 +2,7 @@ import { memo, useMemo, type ReactElement, type ReactNode } from 'react';
 import {
   DEFAULT_MAX_DEPTH,
   isPlainRecord,
+  normalizeJsonPointer,
   type ComponentNode,
   type RendererToAgentMessage,
   type SurfaceStore,
@@ -18,6 +19,7 @@ export interface A2UISurfaceProps {
   readonly maxDepth?: number;
   readonly onAction?: (envelope: RendererToAgentMessage) => void;
   readonly onError?: (envelope: RendererToAgentMessage) => void;
+  readonly onDataChange?: (surfaceId: string, path: string, value: unknown) => void;
   readonly className?: string;
 }
 
@@ -30,8 +32,10 @@ interface NodeRendererProps {
   readonly depth: number;
   readonly maxDepth: number;
   readonly index?: number | undefined;
+  readonly scopePath?: string | undefined;
   readonly onAction?: ((envelope: RendererToAgentMessage) => void) | undefined;
   readonly onError?: ((envelope: RendererToAgentMessage) => void) | undefined;
+  readonly onDataChange?: ((surfaceId: string, path: string, value: unknown) => void) | undefined;
 }
 
 interface TemplateListProps {
@@ -46,6 +50,7 @@ interface TemplateListProps {
   readonly maxDepth: number;
   readonly onAction?: ((envelope: RendererToAgentMessage) => void) | undefined;
   readonly onError?: ((envelope: RendererToAgentMessage) => void) | undefined;
+  readonly onDataChange?: ((surfaceId: string, path: string, value: unknown) => void) | undefined;
 }
 
 function TemplateChildren({
@@ -60,15 +65,23 @@ function TemplateChildren({
   maxDepth,
   onAction,
   onError,
+  onDataChange,
 }: TemplateListProps): ReactElement {
   const items = useSurfaceDataPath(store, surfaceId, dataPath);
   const count = Array.isArray(items) ? items.length : 0;
+  const normalizedBase = normalizeJsonPointer(dataPath);
 
   const rendered: ReactNode[] = [];
   for (let i = 0; i < count; i += 1) {
+    const item = Array.isArray(items) ? items[i] : undefined;
+    const itemKey =
+      isPlainRecord(item) && typeof item['id'] === 'string'
+        ? `${templateId}:${item['id']}`
+        : `${templateId}:${i}`;
+    const itemScopePath = normalizedBase === '/' ? `/${i}` : `${normalizedBase}/${i}`;
     const childEl = (
       <SurfaceNodeRenderer
-        key={`${templateId}:${i}`}
+        key={itemKey}
         surfaceId={surfaceId}
         store={store}
         components={components}
@@ -77,11 +90,21 @@ function TemplateChildren({
         depth={depth}
         maxDepth={maxDepth}
         index={i}
+        scopePath={itemScopePath}
         onAction={onAction}
         onError={onError}
+        onDataChange={onDataChange}
       />
     );
-    rendered.push(wrapListItem ? <li key={`li:${templateId}:${i}`}>{childEl}</li> : childEl);
+    rendered.push(
+      wrapListItem ? (
+        <li key={`li:${itemKey}`} className="min-w-0">
+          {childEl}
+        </li>
+      ) : (
+        childEl
+      ),
+    );
   }
 
   return <>{rendered}</>;
@@ -96,8 +119,10 @@ const SurfaceNodeRenderer = memo(function SurfaceNodeRenderer({
   depth,
   maxDepth,
   index,
+  scopePath,
   onAction,
   onError,
+  onDataChange,
 }: NodeRendererProps): ReactElement | null {
   if (depth > maxDepth) {
     return (
@@ -136,11 +161,19 @@ const SurfaceNodeRenderer = memo(function SurfaceNodeRenderer({
             depth={depth + 1}
             maxDepth={maxDepth}
             index={index}
+            scopePath={scopePath}
             onAction={onAction}
             onError={onError}
+            onDataChange={onDataChange}
           />
         );
-        return wrapListItem ? <li key={`li:${childId}:${childIdx}`}>{childEl}</li> : childEl;
+        return wrapListItem ? (
+          <li key={`li:${childId}:${childIdx}`} className="min-w-0">
+            {childEl}
+          </li>
+        ) : (
+          childEl
+        );
       });
     }
 
@@ -162,6 +195,7 @@ const SurfaceNodeRenderer = memo(function SurfaceNodeRenderer({
           maxDepth={maxDepth}
           onAction={onAction}
           onError={onError}
+          onDataChange={onDataChange}
         />
       );
     }
@@ -177,8 +211,10 @@ const SurfaceNodeRenderer = memo(function SurfaceNodeRenderer({
           depth={depth + 1}
           maxDepth={maxDepth}
           index={index}
+          scopePath={scopePath}
           onAction={onAction}
           onError={onError}
+          onDataChange={onDataChange}
         />
       );
     }
@@ -198,9 +234,11 @@ const SurfaceNodeRenderer = memo(function SurfaceNodeRenderer({
         surfaceId={surfaceId}
         store={store}
         index={index}
+        scopePath={scopePath}
         renderChildren={renderChildren}
         onAction={onAction}
         onError={onError}
+        onDataChange={onDataChange}
       />
     </ComponentErrorBoundary>
   );
@@ -218,6 +256,7 @@ export function A2UISurface({
   maxDepth = DEFAULT_MAX_DEPTH,
   onAction,
   onError,
+  onDataChange,
   className,
 }: A2UISurfaceProps): ReactElement {
   const surface = useSurfaceState(store, surfaceId);
@@ -259,6 +298,7 @@ export function A2UISurface({
           maxDepth={maxDepth}
           onAction={onAction}
           onError={onError}
+          onDataChange={onDataChange}
         />
       ) : (
         <div

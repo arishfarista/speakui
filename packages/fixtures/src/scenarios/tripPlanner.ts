@@ -1,26 +1,131 @@
 import { A2UI_PROTOCOL_VERSION, DEFAULT_CATALOG_ID } from '@speakui/core';
 import type { FixtureScenario } from '../types.js';
 
+export interface MontrealHotel {
+  readonly id: string;
+  readonly name: string;
+  readonly neighborhood: string;
+  readonly rate: number;
+  readonly rating: number;
+  readonly summary: string;
+  readonly bookingUrl: string;
+  readonly imageUrl: string;
+  readonly imageAlt: string;
+}
+
+export interface FilteredMontrealHotel extends MontrealHotel {
+  readonly totalPrice: number;
+}
+
+export const MONTREAL_HOTELS: readonly MontrealHotel[] = [
+  {
+    id: 'le-petit-plateau',
+    name: 'Le Petit Plateau Inn',
+    neighborhood: 'Plateau-Mont-Royal',
+    rate: 145,
+    rating: 4.7,
+    summary: 'Sunlit brick townhouse steps from Parc La Fontaine and neighborhood bakeries.',
+    bookingUrl: 'https://example.com/montreal/le-petit-plateau-inn',
+    imageUrl:
+      'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80',
+    imageAlt: 'Sunlit courtyard and boutique facade of Le Petit Plateau Inn in Plateau-Mont-Royal',
+  },
+  {
+    id: 'hotel-vieux-port',
+    name: 'Hôtel Vieux-Port',
+    neighborhood: 'Old Montreal',
+    rate: 175,
+    rating: 4.8,
+    summary: 'Cobblestone waterfront views near Notre-Dame Basilica and the Old Port promenade.',
+    bookingUrl: 'https://example.com/montreal/hotel-vieux-port',
+    imageUrl:
+      'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=800&q=80',
+    imageAlt: 'Warm sunlit guest suite inside Hôtel Vieux-Port in Old Montreal',
+  },
+  {
+    id: 'maison-mile-end',
+    name: 'Maison Mile End',
+    neighborhood: 'Mile End',
+    rate: 210,
+    rating: 4.9,
+    summary:
+      'Design-forward suites surrounded by indie coffee shops, bookshops, and Saint-Viateur.',
+    bookingUrl: 'https://example.com/montreal/maison-mile-end',
+    imageUrl:
+      'https://images.unsplash.com/photo-1559638869-39e9ef6a6dc6?auto=format&fit=crop&w=800&q=80',
+    imageAlt: 'Modern boutique lounge and lobby at Maison Mile End in Mile End',
+  },
+  {
+    id: 'le-mount-stephen',
+    name: 'Le Mount Stephen',
+    neighborhood: 'Golden Square Mile',
+    rate: 265,
+    rating: 4.9,
+    summary: 'Heritage limestone mansion with serene spa suites and upscale downtown dining.',
+    bookingUrl: 'https://example.com/montreal/le-mount-stephen',
+    imageUrl:
+      'https://images.unsplash.com/photo-1776361984994-089a9df800f6?auto=format&fit=crop&w=800&q=80',
+    imageAlt: 'Grand contemporary architectural lobby at Le Mount Stephen in Golden Square Mile',
+  },
+];
+
+/**
+ * Filters Montreal hotels by max nightly budget and computes total stay pricing and summary copy.
+ */
+export function computeFilteredMontrealHotels(
+  hotels: readonly MontrealHotel[],
+  nights: number,
+  budget: number,
+): {
+  readonly filteredHotels: readonly FilteredMontrealHotel[];
+  readonly matchSummary: string;
+} {
+  const safeNights = Number.isFinite(nights) && nights >= 1 ? Math.round(nights) : 1;
+  const safeBudget = Number.isFinite(budget) && budget >= 0 ? Math.round(budget) : 0;
+
+  const filteredHotels = hotels
+    .filter((hotel) => hotel.rate <= safeBudget)
+    .map((hotel) => ({
+      ...hotel,
+      totalPrice: hotel.rate * safeNights,
+    }));
+
+  const count = filteredHotels.length;
+  const stayWord = count === 1 ? 'stay' : 'stays';
+  const nightWord = safeNights === 1 ? 'night' : 'nights';
+  const matchSummary = `Showing ${count} Montreal ${stayWord} under $${safeBudget}/night for ${safeNights} ${nightWord}`;
+
+  return { filteredHotels, matchSummary };
+}
+
+const INITIAL_TRIP_NIGHTS = 3;
+const INITIAL_TRIP_BUDGET = 220;
+const INITIAL_FILTERED = computeFilteredMontrealHotels(
+  MONTREAL_HOTELS,
+  INITIAL_TRIP_NIGHTS,
+  INITIAL_TRIP_BUDGET,
+);
+
 export const tripPlannerFixture: FixtureScenario = {
   id: 'trip-planner',
   title: 'Montreal Weekend Trip Planner',
   description:
-    'Interactive travel planning session with streaming markdown, dynamic @path bindings, @accessibility metadata, @checks validation, slider adjustments, hotel filtering, and booking confirmation.',
+    'Interactive travel planning session that streams up to the live filterable Montreal hotel carousel/grid and pauses for real-time slider filtering and hotel booking.',
   protocolVersion: A2UI_PROTOCOL_VERSION,
-  tags: ['streaming', 'bindings', 'slider', 'accessibility', 'checks', 'action'],
+  tags: ['streaming', 'bindings', 'slider', 'template-list', 'accessibility', 'checks', 'action'],
   frames: [
     {
       kind: 'textChunk',
       id: 'trip-user-prompt',
       role: 'user',
-      text: 'Plan a weekend stay in Montreal with flexible hotel options.',
+      text: 'Plan a 3-night stay in Montreal and let me compare boutique hotels by nightly budget.',
       delayMs: 650,
     },
     {
       kind: 'textChunk',
       id: 'trip-agent-intro',
       role: 'assistant',
-      text: 'I am setting up a **Montreal trip planner** where you can tune your nights and nightly budget in real time.',
+      text: 'I have prepared an interactive **Montreal stay planner**. Drag the **Nights** or **Max Nightly Budget** sliders below to filter matching boutique hotels in real time, then click **Book Stay** on your favorite card.',
       delayMs: 900,
     },
     {
@@ -39,7 +144,7 @@ export const tripPlannerFixture: FixtureScenario = {
     {
       kind: 'agentMessage',
       id: 'trip-init-data',
-      delayMs: 500,
+      delayMs: 550,
       message: {
         version: '1.0',
         updateDataModel: {
@@ -47,34 +152,14 @@ export const tripPlannerFixture: FixtureScenario = {
           path: '/trip',
           value: {
             destination: 'Montreal, QC',
-            nights: 2,
-            budget: 280,
+            nights: INITIAL_TRIP_NIGHTS,
+            budget: INITIAL_TRIP_BUDGET,
             guestEmail: 'traveler@example.com',
-            selectedHotelId: 'hotel-mile-end',
+            selectedHotelId: null,
             bookingConfirmed: false,
-            hotels: [
-              {
-                id: 'hotel-old-port',
-                name: 'Auberge du Vieux-Port',
-                rate: 265,
-                neighborhood: 'Old Montreal',
-                bookingUrl: 'https://example.com/montreal/auberge-vieux-port',
-              },
-              {
-                id: 'hotel-mile-end',
-                name: 'Maison Mile End',
-                rate: 210,
-                neighborhood: 'Mile End',
-                bookingUrl: 'https://example.com/montreal/maison-mile-end',
-              },
-              {
-                id: 'hotel-plateau',
-                name: 'Le Plateau Boutique Inn',
-                rate: 185,
-                neighborhood: 'Plateau-Mont-Royal',
-                bookingUrl: 'https://example.com/montreal/plateau-inn',
-              },
-            ],
+            matchSummary: INITIAL_FILTERED.matchSummary,
+            hotels: MONTREAL_HOTELS,
+            filteredHotels: INITIAL_FILTERED.filteredHotels,
           },
         },
       },
@@ -94,9 +179,9 @@ export const tripPlannerFixture: FixtureScenario = {
               children: [
                 'trip-header',
                 'controls-card',
+                'match-summary',
                 'email-input',
                 'hotels-list',
-                'submit-booking-btn',
               ],
             },
             {
@@ -131,6 +216,7 @@ export const tripPlannerFixture: FixtureScenario = {
               label: 'Nights',
               min: 1,
               max: 7,
+              step: 1,
               value: { '@path': '/trip/nights' },
               '@accessibility': {
                 label: 'Number of nights',
@@ -142,11 +228,21 @@ export const tripPlannerFixture: FixtureScenario = {
               component: 'Slider',
               label: 'Max nightly budget (USD)',
               min: 120,
-              max: 450,
+              max: 300,
+              step: 5,
               value: { '@path': '/trip/budget' },
               '@accessibility': {
-                label: 'Nightly hotel budget',
+                label: 'Max nightly budget',
                 description: 'Filter Montreal hotels by maximum nightly rate',
+              },
+            },
+            {
+              id: 'match-summary',
+              component: 'Text',
+              text: { '@path': '/trip/matchSummary' },
+              '@accessibility': {
+                label: 'Filtered hotel count summary',
+                live: 'polite',
               },
             },
             {
@@ -174,52 +270,100 @@ export const tripPlannerFixture: FixtureScenario = {
             {
               id: 'hotels-list',
               component: 'List',
+              layout: 'grid',
               children: {
-                componentId: 'hotel-card-template',
-                path: '/trip/hotels',
+                componentId: 'hotel-card',
+                path: '/trip/filteredHotels',
+              },
+              '@accessibility': {
+                label: 'Matching Montreal hotels',
               },
             },
             {
-              id: 'hotel-card-template',
+              id: 'hotel-card',
               component: 'Card',
-              child: 'hotel-row',
+              child: 'hotel-card-body',
             },
             {
-              id: 'hotel-row',
+              id: 'hotel-card-body',
+              component: 'Column',
+              children: [
+                'hotel-image',
+                'hotel-header-row',
+                'hotel-summary',
+                'hotel-pricing',
+                'hotel-actions-row',
+              ],
+            },
+            {
+              id: 'hotel-image',
+              component: 'Image',
+              url: { '@path': 'imageUrl' },
+              alt: { '@path': 'imageAlt' },
+            },
+            {
+              id: 'hotel-header-row',
               component: 'Row',
-              children: ['hotel-title', 'hotel-link'],
+              children: ['hotel-name', 'hotel-neighborhood'],
             },
             {
-              id: 'hotel-title',
+              id: 'hotel-name',
+              component: 'Text',
+              variant: 'h3',
+              text: { '@path': 'name' },
+            },
+            {
+              id: 'hotel-neighborhood',
+              component: 'Badge',
+              text: { '@path': 'neighborhood' },
+            },
+            {
+              id: 'hotel-summary',
+              component: 'Text',
+              text: { '@path': 'summary' },
+            },
+            {
+              id: 'hotel-pricing',
               component: 'Text',
               text: {
                 '@call': 'formatString',
                 args: {
-                  value: 'Option #${@index(offset: 1)}',
+                  value: '$${rate}/night · $${totalPrice} for ${/trip/nights} nights',
                 },
               },
             },
             {
-              id: 'hotel-link',
-              component: 'Link',
-              label: 'View hotel details',
-              url: 'https://example.com/montreal/stays',
+              id: 'hotel-actions-row',
+              component: 'Row',
+              children: ['hotel-details-link', 'book-hotel-btn'],
             },
             {
-              id: 'submit-booking-btn',
+              id: 'hotel-details-link',
+              component: 'Link',
+              label: 'View details',
+              url: { '@path': 'bookingUrl' },
+            },
+            {
+              id: 'book-hotel-btn',
               component: 'Button',
-              label: 'Confirm Montreal Stay',
+              label: 'Book Stay',
+              disabled: { '@path': '/trip/bookingConfirmed' },
               action: {
-                name: 'submit_booking',
+                name: 'book_hotel',
                 context: {
-                  destination: { '@path': '/trip/destination' },
+                  hotelId: { '@path': 'id' },
+                  hotelName: { '@path': 'name' },
                   nights: { '@path': '/trip/nights' },
-                  budget: { '@path': '/trip/budget' },
-                  guestEmail: { '@path': '/trip/guestEmail' },
+                  total: { '@path': 'totalPrice' },
                 },
               },
               '@accessibility': {
-                label: 'Submit Montreal booking',
+                label: {
+                  '@call': 'formatString',
+                  args: {
+                    value: 'Book Stay at ${name}',
+                  },
+                },
               },
               '@checks': [
                 {
@@ -233,189 +377,6 @@ export const tripPlannerFixture: FixtureScenario = {
                   message: 'Valid guest email is required before booking.',
                 },
               ],
-            },
-          ],
-        },
-      },
-    },
-    {
-      kind: 'localDataUpdate',
-      id: 'trip-adjust-nights',
-      surfaceId: 'montreal-trip',
-      path: '/trip/nights',
-      value: 4,
-      label: 'User adjusts stay duration slider to 4 nights',
-      delayMs: 650,
-    },
-    {
-      kind: 'localDataUpdate',
-      id: 'trip-adjust-budget',
-      surfaceId: 'montreal-trip',
-      path: '/trip/budget',
-      value: 220,
-      label: 'User lowers budget slider to $220/night',
-      delayMs: 650,
-    },
-    {
-      kind: 'textChunk',
-      id: 'trip-filter-note',
-      role: 'assistant',
-      text: 'Updated your Montreal search to **4 nights** at **$220/night or less** — showing 2 matching boutique hotels.',
-      delayMs: 900,
-    },
-    {
-      kind: 'agentMessage',
-      id: 'trip-filter-hotels-data',
-      delayMs: 550,
-      message: {
-        version: '1.0',
-        updateDataModel: {
-          surfaceId: 'montreal-trip',
-          path: '/trip/hotels',
-          value: [
-            {
-              id: 'hotel-mile-end',
-              name: 'Maison Mile End',
-              rate: 210,
-              neighborhood: 'Mile End',
-              bookingUrl: 'https://example.com/montreal/maison-mile-end',
-            },
-            {
-              id: 'hotel-plateau',
-              name: 'Le Plateau Boutique Inn',
-              rate: 185,
-              neighborhood: 'Plateau-Mont-Royal',
-              bookingUrl: 'https://example.com/montreal/plateau-inn',
-            },
-          ],
-        },
-      },
-    },
-    {
-      kind: 'agentMessage',
-      id: 'trip-update-filtered-banner',
-      delayMs: 750,
-      message: {
-        version: '1.0',
-        updateComponents: {
-          surfaceId: 'montreal-trip',
-          components: [
-            {
-              id: 'filter-status',
-              component: 'Text',
-              text: 'Showing 2 Montreal stays under $220/night for 4 nights.',
-              '@accessibility': {
-                label: 'Hotel filter status',
-                live: 'polite',
-              },
-            },
-            {
-              id: 'root',
-              component: 'Column',
-              children: [
-                'trip-header',
-                'filter-status',
-                'controls-card',
-                'email-input',
-                'hotels-list',
-                'submit-booking-btn',
-              ],
-            },
-          ],
-        },
-      },
-    },
-    {
-      kind: 'clientAction',
-      id: 'trip-submit-booking',
-      delayMs: 800,
-      action: {
-        version: '1.0',
-        action: {
-          surfaceId: 'montreal-trip',
-          sourceComponentId: 'submit-booking-btn',
-          name: 'submit_booking',
-          context: {
-            destination: 'Montreal, QC',
-            nights: 4,
-            budget: 220,
-            guestEmail: 'traveler@example.com',
-          },
-          timestamp: '2026-12-03T17:45:00Z',
-          userMessage: 'Confirm Montreal stay for 4 nights under $220/night',
-        },
-      },
-    },
-    {
-      kind: 'textChunk',
-      id: 'trip-confirmed-markdown',
-      role: 'assistant',
-      text: 'Your Montreal reservation is **confirmed**! Confirmation receipt generated below.',
-      delayMs: 850,
-    },
-    {
-      kind: 'agentMessage',
-      id: 'trip-confirm-data',
-      delayMs: 500,
-      message: {
-        version: '1.0',
-        updateDataModel: {
-          surfaceId: 'montreal-trip',
-          path: '/trip/bookingConfirmed',
-          value: true,
-        },
-      },
-    },
-    {
-      kind: 'agentMessage',
-      id: 'trip-confirm-receipt',
-      delayMs: 800,
-      message: {
-        version: '1.0',
-        updateComponents: {
-          surfaceId: 'montreal-trip',
-          components: [
-            {
-              id: 'receipt-card',
-              component: 'Card',
-              child: 'receipt-column',
-            },
-            {
-              id: 'receipt-column',
-              component: 'Column',
-              children: ['receipt-title', 'receipt-details', 'support-link'],
-            },
-            {
-              id: 'receipt-title',
-              component: 'Text',
-              variant: 'h2',
-              text: 'Booking Confirmed: Montreal, QC',
-              '@accessibility': {
-                label: 'Booking confirmation',
-                live: 'assertive',
-              },
-            },
-            {
-              id: 'receipt-details',
-              component: 'Text',
-              text: {
-                '@call': 'formatString',
-                args: {
-                  value:
-                    'Reserved ${/trip/nights} nights for ${/trip/guestEmail} (max $${/trip/budget}/night).',
-                },
-              },
-            },
-            {
-              id: 'support-link',
-              component: 'Link',
-              label: 'Contact concierge',
-              url: 'mailto:concierge@example.com',
-            },
-            {
-              id: 'root',
-              component: 'Column',
-              children: ['receipt-card'],
             },
           ],
         },
@@ -437,33 +398,13 @@ export const tripPlannerFixture: FixtureScenario = {
           kind: 'textChunk',
           id: 'branch-value-note',
           role: 'assistant',
-          text: 'Budget set to **$190/night or less** — highlighting Le Plateau value stays.',
-        },
-        {
-          kind: 'agentMessage',
-          id: 'branch-value-hotels',
-          message: {
-            version: '1.0',
-            updateDataModel: {
-              surfaceId: 'montreal-trip',
-              path: '/trip/hotels',
-              value: [
-                {
-                  id: 'hotel-plateau',
-                  name: 'Le Plateau Boutique Inn',
-                  rate: 185,
-                  neighborhood: 'Plateau-Mont-Royal',
-                  bookingUrl: 'https://example.com/montreal/plateau-inn',
-                },
-              ],
-            },
-          },
+          text: 'Budget set to **$190/night or less** — highlighting Le Petit Plateau Inn and Hôtel Vieux-Port.',
         },
       ],
     },
     {
       id: 'extended-stay-discount',
-      description: 'Adds an extended-stay discount banner when user selects 5 or more nights.',
+      description: 'Adds an extended-stay discount note when user selects 5 or more nights.',
       when: {
         surfaceId: 'montreal-trip',
         path: '/trip/nights',
