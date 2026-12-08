@@ -1,0 +1,33 @@
+@import 'tailwindcss';
+@import '../../../packages/react/node_modules/streamdown/styles.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Scan @speakui/react catalog components and Streamdown packages across monorepo node_modules */
+@source '../../../packages/react/src/**/*.{ts,tsx}';
+@source '../../../packages/react/node_modules/streamdown/dist/*.js';
+@source '../../../packages/react/node_modules/@streamdown/code/dist/*.js';
+@source '../../../node_modules/streamdown/dist/*.js';
+@source '../../../node_modules/@streamdown/code/dist/*.js';
+
+:root {
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  line-height: 1.5;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: 2px;
+}
