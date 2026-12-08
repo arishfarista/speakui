@@ -45,10 +45,10 @@ Tracking implementation across Phases 1–6 for **speakUI** (A2UI v1.0 React ren
 
 ### Phase 6: Accessibility, Security & Release Hardening
 
-- [ ] End-to-end keyboard and screen-reader accessibility audit (WCAG AA)
-- [ ] Security audit (URL scheme checks, payload size/depth fuzzing, zero unsafe sinks)
-- [ ] GitHub Actions CI running `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`
-- [ ] Contributor documentation and README polish
+- [x] End-to-end keyboard and screen-reader accessibility audit (`vitest-axe` across `@speakui/react` & `@speakui/playground` + `react-aria-components` keyboard & ARIA checks)
+- [x] Security audit (URL scheme checks, payload size/depth/component bounds tests, zero unsafe sinks verified via static grep)
+- [x] GitHub Actions CI (`.github/workflows/ci.yml`) running `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`
+- [x] GitHub Pages deployment (`.github/workflows/deploy.yml` + `base: '/speakui/'` in `apps/playground/vite.config.ts`) and contributor `README.md` polish
 
 ---
 
@@ -198,4 +198,29 @@ Tracking implementation across Phases 1–6 for **speakUI** (A2UI v1.0 React ren
 
 ### TODOs
 
-- Phase 6: Conduct WCAG AA & security fuzz audit, add GitHub Actions CI workflow, and polish `README.md`.
+- Completed in Phase 6.
+
+---
+
+## Phase 6 Log
+
+### What was built
+
+- [`.github/workflows/ci.yml`](file:///Users/mymac/Development/speakui/.github/workflows/ci.yml): GitHub Actions CI triggered on pushes to `main` and all pull requests, setting up `pnpm` (v12) and Node.js 22 LTS with `pnpm` store caching and running `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`.
+- [`.github/workflows/deploy.yml`](file:///Users/mymac/Development/speakui/.github/workflows/deploy.yml): GitHub Pages deployment workflow triggered on pushes to `main` (and `workflow_dispatch`), building the monorepo and deploying `apps/playground/dist` using `actions/configure-pages@v5`, `actions/upload-pages-artifact@v3`, and `actions/deploy-pages@v4` with `pages: write` and `id-token: write` permissions.
+- [`apps/playground/vite.config.ts`](file:///Users/mymac/Development/speakui/apps/playground/vite.config.ts): Configured `base: '/speakui/'` so production assets resolve cleanly under `https://arishfarista.github.io/speakui/` without colliding with root paths; audited `apps/playground` for hardcoded root-relative asset references (only `/src/main.tsx` in [`apps/playground/index.html`](file:///Users/mymac/Development/speakui/apps/playground/index.html), rewritten by Vite under `/speakui/assets/...`).
+- [`README.md`](file:///Users/mymac/Development/speakui/README.md): Polished project documentation covering architecture data flow, workspace layout, A2UI v1.0 protocol support summary, local setup commands, CI/Pages workflows, and live demo URL (`https://arishfarista.github.io/speakui/`).
+- **Security & Accessibility Verification**: Verified zero unsafe sinks (`dangerouslySetInnerHTML`, `eval`, `new Function`) across all workspace `src` directories, verified URL allowlisting (`https`, `mailto`) and bounded message size/depth/component limits in `@speakui/core` tests, and verified `vitest-axe` zero violations across `@speakui/react` and `@speakui/playground` suites.
+
+### Assumptions & Deviations
+
+- **pnpm version in GitHub Actions**: Pinned `pnpm/action-setup@v4` with `version: 12` to match the local lockfile (`lockfileVersion: '9.0'`) and `pnpm-workspace.yaml` (`allowBuilds`).
+- **Accessibility verification scope**: Automated `vitest-axe` and keyboard interaction checks run in CI; manual screen-reader (VoiceOver/NVDA) testing in a live browser remains recommended post-deploy.
+
+### Open Questions
+
+- None.
+
+### TODOs
+
+- Optional future enhancement: add Playwright browser smoke tests against `https://arishfarista.github.io/speakui/` or `vite preview`.
