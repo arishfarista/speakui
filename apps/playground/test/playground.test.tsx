@@ -13,6 +13,8 @@ describe('@speakui/playground interactive workbench', () => {
 
     expect(screen.getByRole('heading', { name: 'speakUI' })).toBeTruthy();
     expect(screen.getByText('A2UI v1.0')).toBeTruthy();
+    const githubLink = screen.getByRole('link', { name: /View speakUI source on GitHub/i });
+    expect(githubLink.getAttribute('href')).toBe('https://github.com/arishfarista/speakui');
 
     const user = userEvent.setup();
     const themeBtn = screen.getByRole('button', { name: /Dark theme/i });
