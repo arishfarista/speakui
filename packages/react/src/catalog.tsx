@@ -459,7 +459,6 @@ function ButtonComponent({
   const checks = useCheckValidation(store, surfaceId, node['@checks'], index, scopePath);
   const rawLabel = node['label'] ?? node['text'] ?? node.id;
   const label = toDisplayString(useBoundValue(store, surfaceId, rawLabel, index, scopePath));
-  const disabledValue = useBoundValue(store, surfaceId, node['disabled'], index, scopePath);
   if (a11y.hidden) return null;
 
   const handlePress = (): void => {
@@ -510,7 +509,7 @@ function ButtonComponent({
     <div className="flex flex-col gap-1" data-a2ui-id={node.id}>
       <AriaButton
         type="button"
-        isDisabled={!checks.valid || disabledValue === true}
+        isDisabled={!checks.valid || node['disabled'] === true}
         {...(a11y.label !== undefined ? { 'aria-label': a11y.label } : {})}
         {...(!checks.valid ? { 'aria-describedby': errorId } : {})}
         onPress={handlePress}

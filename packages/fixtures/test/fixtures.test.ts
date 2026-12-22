@@ -68,7 +68,6 @@ describe('trip-planner end-to-end replay', () => {
     expect(surface).toBeDefined();
     expect(player.store.getDataAtPath('montreal-trip', '/trip/nights')).toBe(3);
     expect(player.store.getDataAtPath('montreal-trip', '/trip/budget')).toBe(220);
-    expect(player.store.getDataAtPath('montreal-trip', '/trip/bookingConfirmed')).toBe(false);
     expect(player.store.getDataAtPath('montreal-trip', '/trip/selectedHotelId')).toBeNull();
     expect(player.store.getDataAtPath('montreal-trip', '/trip/matchSummary')).toBe(
       'Showing 3 Montreal stays under $220/night for 3 nights',

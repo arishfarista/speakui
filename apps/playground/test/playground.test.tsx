@@ -48,6 +48,21 @@ describe('@speakui/playground interactive workbench', () => {
     expect(screen.queryByRole('heading', { name: 'Maison Mile End' })).toBeNull();
     expect(screen.getByText('Showing 2 Montreal stays under $185/night for 3 nights')).toBeTruthy();
 
+    // Increase Nights slider to 5 -> simulated live agent injects A2UI discount-offer card via updateComponents
+    const nightsSlider = screen.getByRole('slider', { name: /Number of nights/i });
+    fireEvent.change(nightsSlider, { target: { value: '5' } });
+    expect(screen.getByText('10% Extended-Stay Offer')).toBeTruthy();
+    expect(screen.queryByText(/Conditional branch matches current surface state/i)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Apply 10% Discount' }));
+    expect(screen.getByText('10% Discount Applied')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Showing 2 Montreal stays under $185/night for 5 nights · 10% extended-stay discount applied',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('$175/night · $788 for 5 nights')).toBeTruthy();
+
     // Simulate user scrolled toward top of long hotel cards before clicking Book Stay
     const feedEl = screen.getByTestId('conversation-feed');
     let feedScrollHeight = 900;
@@ -62,25 +77,41 @@ describe('@speakui/playground interactive workbench', () => {
     feedEl.scrollTop = 0;
     fireEvent.scroll(feedEl);
 
-    // Click Book Stay on Hôtel Vieux-Port -> displays receipt banner, scrolls to confirmation message, disables booking buttons, and logs book_hotel
+    // Click Book Stay on Hôtel Vieux-Port -> deletes montreal-trip picker surface, renders montreal-booking-receipt card, scrolls to confirmation message, and logs deleteSurface + createSurface
     feedScrollHeight = 1050;
     await user.click(screen.getByRole('button', { name: 'Book Stay at Hôtel Vieux-Port' }));
+    expect(screen.queryByText(/surface: montreal-trip/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Book Stay at Le Petit Plateau Inn' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Book Stay at Hôtel Vieux-Port' })).toBeNull();
+    expect(screen.getByText(/surface: montreal-booking-receipt/i)).toBeTruthy();
     expect(screen.getByText('Booking Confirmed')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Hôtel Vieux-Port — Montreal, QC' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View hotel details' })).toBeTruthy();
     expect(feedEl.scrollTop).toBe(1050);
 
-    const plateauBookBtn = screen.getByRole('button', {
-      name: 'Book Stay at Le Petit Plateau Inn',
-    }) as HTMLButtonElement;
-    const vieuxPortBookBtn = screen.getByRole('button', {
-      name: 'Book Stay at Hôtel Vieux-Port',
-    }) as HTMLButtonElement;
-    expect(plateauBookBtn.disabled).toBe(true);
-    expect(vieuxPortBookBtn.disabled).toBe(true);
+    const inspectorRegion = screen.getByRole('region', { name: 'Protocol stream inspector' });
+    expect(within(inspectorRegion).getAllByText('filter_hotels')).toHaveLength(2);
+    expect(within(inspectorRegion).getByText('apply_discount')).toBeTruthy();
+    expect(within(inspectorRegion).getByText('book_hotel')).toBeTruthy();
+    expect(within(inspectorRegion).getByText('deleteSurface')).toBeTruthy();
+    expect(within(inspectorRegion).getByText('montreal-booking-receipt')).toBeTruthy();
+    expect(within(inspectorRegion).getAllByText('OUT')).toHaveLength(4);
+
+    // Filter Stream Inspector direction: Outgoing -> only OUT actions; Incoming -> no OUT actions
+    await user.click(within(inspectorRegion).getByRole('button', { name: 'Outgoing' }));
+    expect(within(inspectorRegion).getAllByText('OUT')).toHaveLength(4);
+    expect(within(inspectorRegion).queryByText('createSurface')).toBeNull();
+    await user.click(within(inspectorRegion).getByRole('button', { name: 'Incoming' }));
+    expect(within(inspectorRegion).queryByText('OUT')).toBeNull();
+    expect(within(inspectorRegion).getAllByText('createSurface')).toHaveLength(2);
+    expect(within(inspectorRegion).getByText('deleteSurface')).toBeTruthy();
+    await user.click(within(inspectorRegion).getByRole('button', { name: 'All' }));
 
     await user.click(screen.getByRole('tab', { name: /Action Log/i }));
-    expect(screen.getByText('filter_hotels')).toBeTruthy();
-    expect(screen.getByText('book_hotel')).toBeTruthy();
+    const actionPanel = screen.getByRole('tabpanel', { name: /Action Log/i });
+    expect(within(actionPanel).getAllByText('filter_hotels')).toHaveLength(2);
+    expect(within(actionPanel).getByText('apply_discount')).toBeTruthy();
+    expect(within(actionPanel).getByText('book_hotel')).toBeTruthy();
 
     // Switch to chaos-session and scrub to end
     const scenarioSelect = screen.getByRole('combobox', { name: /Scenario/i });

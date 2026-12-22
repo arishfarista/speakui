@@ -156,7 +156,6 @@ export const tripPlannerFixture: FixtureScenario = {
             budget: INITIAL_TRIP_BUDGET,
             guestEmail: 'traveler@example.com',
             selectedHotelId: null,
-            bookingConfirmed: false,
             matchSummary: INITIAL_FILTERED.matchSummary,
             hotels: MONTREAL_HOTELS,
             filteredHotels: INITIAL_FILTERED.filteredHotels,
@@ -347,7 +346,6 @@ export const tripPlannerFixture: FixtureScenario = {
               id: 'book-hotel-btn',
               component: 'Button',
               label: 'Book Stay',
-              disabled: { '@path': '/trip/bookingConfirmed' },
               action: {
                 name: 'book_hotel',
                 context: {
