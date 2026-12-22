@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import type { RendererToAgentMessage, SurfaceStore } from '@speakui/core';
-import type { ConditionalBranch, ConversationFeedItem } from '@speakui/fixtures';
+import type { ConversationFeedItem } from '@speakui/fixtures';
 import { A2UISurface, AgentMarkdownStream } from '@speakui/react';
 
 const AUTO_SCROLL_THRESHOLD_PX = 24;
@@ -13,8 +13,6 @@ export interface ConversationCanvasProps {
   readonly cursor: number;
   readonly length: number;
   readonly chaosMode: boolean;
-  readonly availableBranches: readonly ConditionalBranch[];
-  readonly onApplyBranch: (branchId: string) => void;
   readonly onAction: (envelope: RendererToAgentMessage) => void;
   readonly onError: (envelope: RendererToAgentMessage) => void;
   readonly onDataChange?: (surfaceId: string, path: string, value: unknown) => void;
@@ -31,8 +29,6 @@ export function ConversationCanvas({
   cursor,
   length,
   chaosMode,
-  availableBranches,
-  onApplyBranch,
   onAction,
   onError,
   onDataChange,
@@ -80,7 +76,7 @@ export function ConversationCanvas({
       return;
     }
     el.scrollTop = el.scrollHeight;
-  }, [feed, availableBranches.length]);
+  }, [feed]);
 
   const statusText = isPlaying
     ? `Streaming frame ${cursor} of ${length}${chaosMode ? ' (Chaos Mode active)' : ''}`
@@ -224,30 +220,6 @@ export function ConversationCanvas({
             </div>
           );
         })}
-
-        {availableBranches.length > 0 ? (
-          <div
-            role="region"
-            aria-label="Matched conditional branches"
-            className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-900 dark:bg-indigo-950/50"
-          >
-            <p className="text-xs font-semibold text-indigo-900 dark:text-indigo-200">
-              Conditional branch matches current surface state:
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {availableBranches.map((branch) => (
-                <button
-                  key={branch.id}
-                  type="button"
-                  onClick={() => onApplyBranch(branch.id)}
-                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-700"
-                >
-                  Apply {branch.id}
-                </button>
-              ))}
-            </div>
-          </div>
-        ) : null}
       </div>
 
       <form

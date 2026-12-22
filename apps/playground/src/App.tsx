@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import {
   A2UI_PROTOCOL_VERSION,
+  DEFAULT_CATALOG_ID,
   parseAgentMessage,
   toErrorEnvelope,
   type AgentToRendererMessage,
@@ -14,6 +15,7 @@ import {
   MONTREAL_HOTELS,
   reduceConversationFeed,
   type ConversationFeedItem,
+  type FilteredMontrealHotel,
   type MontrealHotel,
 } from '@speakui/fixtures';
 import { ConversationCanvas } from './components/ConversationCanvas.js';
@@ -23,11 +25,125 @@ import { TopNav } from './components/TopNav.js';
 import { TransportBar } from './components/TransportBar.js';
 import {
   classifyAgentPayload,
+  toActionProtocolLogEntry,
   toProtocolLogEntry,
   type ActionLogEntry,
   type DebuggerTab,
   type ProtocolLogEntry,
 } from './types.js';
+
+function applyExtendedStayDiscount(
+  filteredHotels: readonly FilteredMontrealHotel[],
+  matchSummary: string,
+  discountApplied: boolean,
+  nights: number,
+): {
+  readonly filteredHotels: readonly FilteredMontrealHotel[];
+  readonly matchSummary: string;
+} {
+  if (!discountApplied || nights < 5) {
+    return { filteredHotels, matchSummary };
+  }
+  return {
+    filteredHotels: filteredHotels.map((hotel) => ({
+      ...hotel,
+      totalPrice: Math.round(hotel.rate * nights * 0.9),
+    })),
+    matchSummary: `${matchSummary} · 10% extended-stay discount applied`,
+  };
+}
+
+function buildDiscountOfferUpdate(
+  nights: number,
+  discountApplied: boolean,
+): AgentToRendererMessage {
+  if (nights < 5) {
+    return {
+      version: A2UI_PROTOCOL_VERSION,
+      updateComponents: {
+        surfaceId: 'montreal-trip',
+        components: [
+          {
+            id: 'root',
+            component: 'Column',
+            children: [
+              'trip-header',
+              'controls-card',
+              'match-summary',
+              'email-input',
+              'hotels-list',
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  return {
+    version: A2UI_PROTOCOL_VERSION,
+    updateComponents: {
+      surfaceId: 'montreal-trip',
+      components: [
+        {
+          id: 'discount-offer',
+          component: 'Card',
+          child: 'discount-offer-body',
+          '@accessibility': {
+            label: 'Extended-stay discount offer',
+            live: 'polite',
+          },
+        },
+        {
+          id: 'discount-offer-body',
+          component: 'Row',
+          children: discountApplied
+            ? ['discount-offer-badge', 'discount-offer-text']
+            : ['discount-offer-badge', 'discount-offer-text', 'apply-discount-btn'],
+        },
+        {
+          id: 'discount-offer-badge',
+          component: 'Badge',
+          text: discountApplied ? '10% Discount Applied' : '10% Extended-Stay Offer',
+        },
+        {
+          id: 'discount-offer-text',
+          component: 'Text',
+          text: discountApplied
+            ? 'Your 10% extended-stay discount is applied to all stay totals below.'
+            : 'Stays of 5+ nights qualify for 10% off your Montreal stay.',
+        },
+        ...(discountApplied
+          ? []
+          : [
+              {
+                id: 'apply-discount-btn',
+                component: 'Button',
+                label: 'Apply 10% Discount',
+                action: {
+                  name: 'apply_discount',
+                  context: {
+                    nights,
+                    percent: 10,
+                  },
+                },
+              },
+            ]),
+        {
+          id: 'root',
+          component: 'Column',
+          children: [
+            'trip-header',
+            'controls-card',
+            'discount-offer',
+            'match-summary',
+            'email-input',
+            'hotels-list',
+          ],
+        },
+      ],
+    },
+  };
+}
 
 const CHAOS_PROBES: readonly Record<string, unknown>[] = [
   {
@@ -100,6 +216,7 @@ export function App(): ReactElement {
   const [injectedLogs, setInjectedLogs] = useState<readonly ProtocolLogEntry[]>([]);
   const [injectedErrors, setInjectedErrors] = useState<readonly RendererToAgentMessage[]>([]);
   const [extraFeed, setExtraFeed] = useState<readonly ConversationFeedItem[]>([]);
+  const [deletedSurfaceIds, setDeletedSurfaceIds] = useState<ReadonlySet<string>>(() => new Set());
   const [appliedBranches, setAppliedBranches] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => {
@@ -124,6 +241,7 @@ export function App(): ReactElement {
     setInjectedLogs([]);
     setInjectedErrors([]);
     setExtraFeed([]);
+    setDeletedSurfaceIds(new Set());
     setAppliedBranches(new Set());
   }, []);
 
@@ -150,35 +268,30 @@ export function App(): ReactElement {
     }
   }, [player, resetTransientLogs, selectedScenarioId]);
 
-  const handleApplyBranch = useCallback(
-    (branchId: string) => {
-      if (appliedBranches.has(branchId)) {
-        return;
-      }
-      const ok = player.applyBranch(branchId);
-      if (ok) {
-        setAppliedBranches((prev) => new Set(prev).add(branchId));
-      }
-    },
-    [appliedBranches, player],
-  );
-
   const handleAction = useCallback(
     (envelope: RendererToAgentMessage) => {
       const actionName = 'action' in envelope ? envelope.action.name : 'action';
+      if (
+        'action' in envelope &&
+        actionName === 'book_hotel' &&
+        !player.store.getSurface('montreal-trip')
+      ) {
+        return;
+      }
+
+      const timestampMs = Date.now();
       setLiveActions((prev) => [
         ...prev,
         {
-          id: `live-action-${prev.length}-${Date.now()}`,
+          id: `live-action-${prev.length}-${timestampMs}`,
           source: 'live',
           envelope,
         },
       ]);
 
+      const outgoingLog = toActionProtocolLogEntry(`out-action-${timestampMs}`, envelope);
+
       if ('action' in envelope && actionName === 'book_hotel') {
-        if (player.store.getDataAtPath('montreal-trip', '/trip/bookingConfirmed') === true) {
-          return;
-        }
         const ctx = envelope.action.context;
         const hotelId = typeof ctx['hotelId'] === 'string' ? ctx['hotelId'] : null;
         const hotelName =
@@ -186,77 +299,128 @@ export function App(): ReactElement {
         const nights = typeof ctx['nights'] === 'number' ? ctx['nights'] : 3;
         const total = typeof ctx['total'] === 'number' ? ctx['total'] : 0;
 
-        const confirmMessages: readonly AgentToRendererMessage[] = [
+        const rawGuestEmail = player.store.getDataAtPath('montreal-trip', '/trip/guestEmail');
+        const guestEmail =
+          typeof rawGuestEmail === 'string' && rawGuestEmail.length > 0
+            ? rawGuestEmail
+            : 'traveler@example.com';
+
+        const rawHotels = player.store.getDataAtPath('montreal-trip', '/trip/hotels');
+        const hotels = Array.isArray(rawHotels)
+          ? (rawHotels as readonly MontrealHotel[])
+          : MONTREAL_HOTELS;
+        const matchedHotel =
+          hotelId !== null ? hotels.find((hotel) => hotel.id === hotelId) : undefined;
+
+        const deleteTripMsg: AgentToRendererMessage = {
+          version: A2UI_PROTOCOL_VERSION,
+          deleteSurface: {
+            surfaceId: 'montreal-trip',
+          },
+        };
+
+        const receiptComponents: Record<string, unknown>[] = [
           {
-            version: A2UI_PROTOCOL_VERSION,
-            updateDataModel: {
-              surfaceId: 'montreal-trip',
-              path: '/trip/selectedHotelId',
-              value: hotelId,
+            id: 'root',
+            component: 'Card',
+            child: 'receipt-body',
+            '@accessibility': {
+              label: 'Booking confirmation receipt',
+              live: 'assertive',
             },
           },
           {
-            version: A2UI_PROTOCOL_VERSION,
-            updateDataModel: {
-              surfaceId: 'montreal-trip',
-              path: '/trip/bookingConfirmed',
-              value: true,
-            },
+            id: 'receipt-body',
+            component: 'Column',
+            children: [
+              'receipt-badges',
+              ...(matchedHotel ? ['receipt-image'] : []),
+              'receipt-title',
+              'receipt-summary',
+              'receipt-email',
+              ...(matchedHotel ? ['receipt-link'] : []),
+            ],
           },
           {
-            version: A2UI_PROTOCOL_VERSION,
-            updateComponents: {
-              surfaceId: 'montreal-trip',
-              components: [
+            id: 'receipt-badges',
+            component: 'Row',
+            children: matchedHotel
+              ? ['receipt-confirmed-badge', 'receipt-neighborhood']
+              : ['receipt-confirmed-badge'],
+          },
+          {
+            id: 'receipt-confirmed-badge',
+            component: 'Badge',
+            text: 'Booking Confirmed',
+          },
+          ...(matchedHotel
+            ? [
                 {
-                  id: 'booking-receipt',
-                  component: 'Card',
-                  child: 'booking-receipt-body',
-                  '@accessibility': {
-                    label: 'Booking confirmation receipt',
-                    live: 'assertive',
-                  },
-                },
-                {
-                  id: 'booking-receipt-body',
-                  component: 'Column',
-                  children: [
-                    'booking-receipt-badge',
-                    'booking-receipt-title',
-                    'booking-receipt-summary',
-                  ],
-                },
-                {
-                  id: 'booking-receipt-badge',
+                  id: 'receipt-neighborhood',
                   component: 'Badge',
-                  text: 'Booking Confirmed',
+                  text: matchedHotel.neighborhood,
                 },
                 {
-                  id: 'booking-receipt-title',
-                  component: 'Text',
-                  variant: 'h3',
-                  text: `${hotelName} — Montreal, QC`,
+                  id: 'receipt-image',
+                  component: 'Image',
+                  url: matchedHotel.imageUrl,
+                  alt: matchedHotel.imageAlt,
                 },
-                {
-                  id: 'booking-receipt-summary',
-                  component: 'Text',
-                  text: `Reserved for ${nights} nights · Total $${total}. Confirmation details sent to your email.`,
-                },
-                {
-                  id: 'root',
-                  component: 'Column',
-                  children: [
-                    'booking-receipt',
-                    'trip-header',
-                    'controls-card',
-                    'match-summary',
-                    'email-input',
-                    'hotels-list',
-                  ],
-                },
-              ],
-            },
+              ]
+            : []),
+          {
+            id: 'receipt-title',
+            component: 'Text',
+            variant: 'h3',
+            text: `${hotelName} — Montreal, QC`,
           },
+          {
+            id: 'receipt-summary',
+            component: 'Text',
+            text: `Reserved for ${nights} ${nights === 1 ? 'night' : 'nights'} · Total $${total}.`,
+          },
+          {
+            id: 'receipt-email',
+            component: 'Text',
+            text: `Confirmation details sent to ${guestEmail}.`,
+          },
+          ...(matchedHotel
+            ? [
+                {
+                  id: 'receipt-link',
+                  component: 'Link',
+                  label: 'View hotel details',
+                  url: matchedHotel.bookingUrl,
+                },
+              ]
+            : []),
+        ];
+
+        const createReceiptMsg: AgentToRendererMessage = {
+          version: A2UI_PROTOCOL_VERSION,
+          createSurface: {
+            surfaceId: 'montreal-booking-receipt',
+            catalogId: DEFAULT_CATALOG_ID,
+            dataModel: {
+              booking: {
+                hotelId,
+                hotelName,
+                nights,
+                total,
+                guestEmail,
+                confirmed: true,
+              },
+            },
+            components: receiptComponents as Extract<
+              AgentToRendererMessage,
+              { createSurface: unknown }
+            >['createSurface']['components'],
+          },
+        };
+
+        const confirmMessages: readonly AgentToRendererMessage[] = [
+          deleteTripMsg,
+          createReceiptMsg,
         ];
 
         const logsToAdd: ProtocolLogEntry[] = [];
@@ -266,8 +430,9 @@ export function App(): ReactElement {
           player.store.applyAgentMessage(msg);
           const info = classifyAgentPayload(msg);
           logsToAdd.push({
-            id: `sim-booking-${Date.now()}-${i}`,
+            id: `sim-booking-${timestampMs}-${i}`,
             frameCursor: null,
+            direction: 'incoming',
             operation: info.operation,
             surfaceId: info.surfaceId,
             payload: msg,
@@ -276,15 +441,97 @@ export function App(): ReactElement {
             injected: true,
           });
         }
-        setInjectedLogs((prev) => [...prev, ...logsToAdd]);
+        setDeletedSurfaceIds((prev) => new Set(prev).add('montreal-trip'));
+        setInjectedLogs((prev) => [...prev, outgoingLog, ...logsToAdd]);
+        setExtraFeed((prev) => {
+          let next = reduceConversationFeed(prev, {
+            kind: 'agentMessage',
+            id: `surface:montreal-booking-receipt:${timestampMs}`,
+            message: createReceiptMsg,
+          });
+          next = reduceConversationFeed(next, {
+            kind: 'textChunk',
+            id: `booking-confirm-${timestampMs}`,
+            role: 'assistant',
+            text: `Booking confirmed for **${hotelName}** (${nights} ${nights === 1 ? 'night' : 'nights'}, **$${total}** total)! The hotel picker surface was closed with \`deleteSurface\`.`,
+          });
+          return next;
+        });
+      } else if ('action' in envelope && actionName === 'apply_discount') {
+        const rawHotels = player.store.getDataAtPath('montreal-trip', '/trip/hotels');
+        const hotels = Array.isArray(rawHotels)
+          ? (rawHotels as readonly MontrealHotel[])
+          : MONTREAL_HOTELS;
+        const rawNights = player.store.getDataAtPath('montreal-trip', '/trip/nights');
+        const rawBudget = player.store.getDataAtPath('montreal-trip', '/trip/budget');
+        const nights = typeof rawNights === 'number' ? rawNights : 5;
+        const budget = typeof rawBudget === 'number' ? rawBudget : 220;
+
+        const base = computeFilteredMontrealHotels(hotels, nights, budget);
+        const discounted = applyExtendedStayDiscount(
+          base.filteredHotels,
+          base.matchSummary,
+          true,
+          nights,
+        );
+
+        const discountMessages: readonly AgentToRendererMessage[] = [
+          {
+            version: A2UI_PROTOCOL_VERSION,
+            updateDataModel: {
+              surfaceId: 'montreal-trip',
+              path: '/trip/discountApplied',
+              value: true,
+            },
+          },
+          {
+            version: A2UI_PROTOCOL_VERSION,
+            updateDataModel: {
+              surfaceId: 'montreal-trip',
+              path: '/trip/filteredHotels',
+              value: discounted.filteredHotels,
+            },
+          },
+          {
+            version: A2UI_PROTOCOL_VERSION,
+            updateDataModel: {
+              surfaceId: 'montreal-trip',
+              path: '/trip/matchSummary',
+              value: discounted.matchSummary,
+            },
+          },
+          buildDiscountOfferUpdate(nights, true),
+        ];
+
+        const logsToAdd: ProtocolLogEntry[] = [];
+        for (let i = 0; i < discountMessages.length; i += 1) {
+          const msg = discountMessages[i];
+          if (!msg) continue;
+          player.store.applyAgentMessage(msg);
+          const info = classifyAgentPayload(msg);
+          logsToAdd.push({
+            id: `sim-discount-${timestampMs}-${i}`,
+            frameCursor: null,
+            direction: 'incoming',
+            operation: info.operation,
+            surfaceId: info.surfaceId,
+            payload: msg,
+            ok: true,
+            errors: [],
+            injected: true,
+          });
+        }
+        setInjectedLogs((prev) => [...prev, outgoingLog, ...logsToAdd]);
         setExtraFeed((prev) =>
           reduceConversationFeed(prev, {
             kind: 'textChunk',
-            id: `booking-confirm-${Date.now()}`,
+            id: `discount-applied-${timestampMs}`,
             role: 'assistant',
-            text: `Booking confirmed for **${hotelName}** (${nights} nights, **$${total}** total)! Your confirmation banner is now displayed on the surface.`,
+            text: 'Applied the **10% extended-stay discount** to all matching Montreal stays.',
           }),
         );
+      } else {
+        setInjectedLogs((prev) => [...prev, outgoingLog]);
       }
 
       const matched = player
@@ -323,10 +570,16 @@ export function App(): ReactElement {
 
       const nights = typeof rawNights === 'number' ? rawNights : 3;
       const budget = typeof rawBudget === 'number' ? rawBudget : 220;
-      const { filteredHotels, matchSummary } = computeFilteredMontrealHotels(
-        hotels,
+      const prevDiscountApplied =
+        player.store.getDataAtPath('montreal-trip', '/trip/discountApplied') === true;
+      const nextDiscountApplied = nights >= 5 ? prevDiscountApplied : false;
+
+      const base = computeFilteredMontrealHotels(hotels, nights, budget);
+      const { filteredHotels, matchSummary } = applyExtendedStayDiscount(
+        base.filteredHotels,
+        base.matchSummary,
+        nextDiscountApplied,
         nights,
-        budget,
       );
 
       const filterMsg: AgentToRendererMessage = {
@@ -346,24 +599,40 @@ export function App(): ReactElement {
         },
       };
 
+      const discountResetMsg: AgentToRendererMessage | undefined =
+        prevDiscountApplied && !nextDiscountApplied
+          ? {
+              version: A2UI_PROTOCOL_VERSION,
+              updateDataModel: {
+                surfaceId: 'montreal-trip',
+                path: '/trip/discountApplied',
+                value: false,
+              },
+            }
+          : undefined;
+
+      const tripSurface = player.store.getSurface('montreal-trip');
+      const hasDiscountOffer = tripSurface?.components.has('discount-offer') ?? false;
+      const rootNode = tripSurface?.components.get('root');
+      const rootHasDiscountOffer =
+        Array.isArray(rootNode?.['children']) && rootNode['children'].includes('discount-offer');
+      const shouldShowDiscountOffer = nights >= 5 && (!hasDiscountOffer || !rootHasDiscountOffer);
+      const shouldHideDiscountOffer = nights < 5 && rootHasDiscountOffer;
+      const discountOfferMsg =
+        shouldShowDiscountOffer || shouldHideDiscountOffer
+          ? buildDiscountOfferUpdate(nights, nextDiscountApplied)
+          : undefined;
+
+      if (discountResetMsg) {
+        player.store.applyAgentMessage(discountResetMsg);
+      }
       player.store.applyAgentMessage(filterMsg);
       player.store.applyAgentMessage(summaryMsg);
+      if (discountOfferMsg) {
+        player.store.applyAgentMessage(discountOfferMsg);
+      }
 
       const logTimestamp = Date.now();
-      setInjectedLogs((prev) => [
-        ...prev,
-        {
-          id: `sim-filter-${prev.length + 1}-${logTimestamp}`,
-          frameCursor: null,
-          operation: 'updateDataModel',
-          surfaceId: 'montreal-trip',
-          payload: filterMsg,
-          ok: true,
-          errors: [],
-          injected: true,
-        },
-      ]);
-
       const filterActionEnvelope: RendererToAgentMessage = {
         version: A2UI_PROTOCOL_VERSION,
         action: {
@@ -378,6 +647,39 @@ export function App(): ReactElement {
           timestamp: new Date().toISOString(),
         },
       };
+      setInjectedLogs((prev) => [
+        ...prev,
+        toActionProtocolLogEntry(
+          `sim-filter-out-${prev.length + 1}-${logTimestamp}`,
+          filterActionEnvelope,
+        ),
+        {
+          id: `sim-filter-${prev.length + 1}-${logTimestamp}`,
+          frameCursor: null,
+          direction: 'incoming',
+          operation: 'updateDataModel',
+          surfaceId: 'montreal-trip',
+          payload: filterMsg,
+          ok: true,
+          errors: [],
+          injected: true,
+        },
+        ...(discountOfferMsg
+          ? [
+              {
+                id: `sim-discount-offer-${prev.length + 1}-${logTimestamp}`,
+                frameCursor: null,
+                direction: 'incoming' as const,
+                operation: 'updateComponents' as const,
+                surfaceId: 'montreal-trip',
+                payload: discountOfferMsg,
+                ok: true,
+                errors: [],
+                injected: true,
+              },
+            ]
+          : []),
+      ]);
       setLiveActions((prev) => [
         ...prev,
         {
@@ -497,7 +799,12 @@ export function App(): ReactElement {
   const length = player.getLength();
   const isPlaying = player.isPlaying();
   const speed = player.getSpeed();
-  const feed: readonly ConversationFeedItem[] = [...player.getFeed(), ...extraFeed];
+  const feed: readonly ConversationFeedItem[] = [
+    ...player
+      .getFeed()
+      .filter((item) => !(item.kind === 'surface' && deletedSurfaceIds.has(item.surfaceId))),
+    ...extraFeed,
+  ];
   const surfaces = Array.from(player.store.getSurfaces().values());
 
   const protocolEntries = useMemo(() => {
@@ -527,10 +834,6 @@ export function App(): ReactElement {
     ...liveBoundaryErrors,
   ];
 
-  const availableBranches = player
-    .evaluateBranches()
-    .filter((b) => b.when.path !== undefined && !appliedBranches.has(b.id));
-
   return (
     <div className="flex h-screen flex-col bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       <TopNav
@@ -552,8 +855,6 @@ export function App(): ReactElement {
             cursor={cursor}
             length={length}
             chaosMode={chaosMode}
-            availableBranches={availableBranches}
-            onApplyBranch={handleApplyBranch}
             onAction={handleAction}
             onError={handleError}
             onDataChange={handleDataChange}

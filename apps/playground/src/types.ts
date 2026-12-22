@@ -3,13 +3,17 @@ import type { AgentMessageFrame } from '@speakui/fixtures';
 
 export type DebuggerTab = 'data' | 'actions' | 'errors';
 
+export type MessageDirection = 'incoming' | 'outgoing';
+
 export type MessageOperation =
-  'createSurface' | 'updateComponents' | 'updateDataModel' | 'deleteSurface' | 'invalid';
+  'createSurface' | 'updateComponents' | 'updateDataModel' | 'deleteSurface' | 'action' | 'invalid';
 
 export interface ProtocolLogEntry {
   readonly id: string;
   readonly frameCursor: number | null;
+  readonly direction?: MessageDirection | undefined;
   readonly operation: MessageOperation;
+  readonly actionName?: string | undefined;
   readonly surfaceId?: string | undefined;
   readonly payload: unknown;
   readonly ok: boolean;
@@ -56,10 +60,42 @@ export function toProtocolLogEntry(
   return {
     id: frame.id,
     frameCursor,
+    direction: 'incoming',
     operation: info.operation,
     surfaceId: info.surfaceId,
     payload: frame.message,
     ok,
     errors,
+  };
+}
+
+export function toActionProtocolLogEntry(
+  id: string,
+  envelope: RendererToAgentMessage,
+): ProtocolLogEntry {
+  if ('action' in envelope) {
+    return {
+      id,
+      frameCursor: null,
+      direction: 'outgoing',
+      operation: 'action',
+      actionName: envelope.action.name,
+      surfaceId: envelope.action.surfaceId,
+      payload: envelope,
+      ok: true,
+      errors: [],
+      injected: true,
+    };
+  }
+  return {
+    id,
+    frameCursor: null,
+    direction: 'outgoing',
+    operation: 'invalid',
+    surfaceId: envelope.error.surfaceId,
+    payload: envelope,
+    ok: false,
+    errors: [],
+    injected: true,
   };
 }

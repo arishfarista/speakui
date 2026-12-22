@@ -3,6 +3,7 @@
 An open-source, accessible React renderer for the **A2UI v1.0** (`"version": "1.0"`) protocol and a static, browser-only playground for replaying recorded agent streams.
 
 - **Live Playground:** https://arishfarista.github.io/speakui/
+- **Repository:** https://github.com/arishfarista/speakui
 - **Pinned Protocol Spec:** [A2UI v1.0](https://a2ui.org/specification/v1.0-a2ui/) — documented subset in [`docs/supported-subset.md`](docs/supported-subset.md)
 
 ## Architecture
